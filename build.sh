@@ -1,0 +1,34 @@
+#!/bin/sh
+# Builds Fido.exe (for .NET Framework 4.8, built into Windows 10 and 11), runs the tests,
+# then builds the installer and update.json for the updater.
+# Needs Mono (mcs, mono) and NSIS (makensis).
+set -e
+cd "$(dirname "$0")"
+R=/usr/lib/mono/4.8-api
+VERSION=$(sed -n 's/.*VersionNumber = "\([0-9.]*\)".*/\1/p' src/Program.cs)
+REFS="-r:$R/mscorlib.dll -r:$R/System.dll -r:$R/System.Core.dll -r:$R/System.Windows.Forms.dll -r:$R/System.Drawing.dll -r:$R/Accessibility.dll -r:$R/System.Runtime.Serialization.dll -r:$R/System.Xml.dll -r:$R/System.Security.dll -r:$R/System.IO.Compression.dll"
+mkdir -p build dist
+CORE="src/MusicFinder.cs src/Model.cs src/DateText.cs src/Fingerprint.cs src/OfficeCrypto.cs src/Importers.cs src/Storage.cs"
+if [ -z "$SKIP_TESTS" ]; then
+  PRIV=""; [ -f tests/SampleFiles.private.cs ] && PRIV="-define:PRIVATE_SAMPLES"
+  mcs $PRIV -langversion:7 -nowarn:162,429 -r:System.IO.Compression.dll -r:System.Runtime.Serialization.dll -r:System.Xml.dll -r:System.Security.dll -r:System.Core.dll -out:build/tests.exe $CORE tests/*.cs
+  mono build/tests.exe | grep -v '^PASS' ; rm -f build/tests.exe
+fi
+mcs -target:winexe -langversion:7 -optimize+ -nowarn:162,429 -nostdlib $REFS -out:build/Fido.exe src/*.cs
+cp src/App.config build/Fido.exe.config
+if command -v makensis >/dev/null 2>&1; then
+  makensis -V2 -DVERSION="$VERSION" -DBUILD="$(pwd)/build" -DOUTDIR="$(pwd)/dist" installer/Fido.nsi
+  ASSET="FidoJournal-Setup-$VERSION.exe"
+  cp "dist/Fido Setup $VERSION.exe" "dist/$ASSET"
+  SHA=$(sha256sum "dist/$ASSET" | cut -c1-64)
+  BASE=${UPDATE_BASE_URL:-https://github.com/LittleBird319/FidoJournal/releases/download/v$VERSION}
+  cat > dist/update.json <<JSON
+{
+  "Version": "$VERSION",
+  "Notes": "See the release notes on GitHub.",
+  "InstallerUrl": "$BASE/$ASSET",
+  "Sha256": "$SHA"
+}
+JSON
+  echo "Built dist/Fido Setup $VERSION.exe, dist/$ASSET and dist/update.json"
+fi

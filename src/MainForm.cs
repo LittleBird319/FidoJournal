@@ -1,0 +1,660 @@
+// Fido - the main window: every entry, newest first.
+// Arrow through the list; the entry's full text is in the box after it. Enter opens an entry.
+// Nothing needs scrolling: Ctrl+G goes straight to a date, Ctrl+F finds words, Ctrl+Page Up and Page Down move by month.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Fido
+{
+    public class Command
+    {
+        public string Name, Menu; public Keys Keys; public string KeyText; public Action Run;
+    }
+
+    public class MainForm : Form
+    {
+        readonly AppSettings _app;
+        Journal _journal = new Journal();
+        string _password;
+        readonly ListBox _list = new ListBox { IntegralHeight = false, HorizontalScrollbar = false };
+        readonly TextBox _view = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window };
+        readonly Label _listLabel = new Label { Text = "&Entries:", AutoSize = true, UseMnemonic = true };
+        readonly Label _viewLabel = new Label { Text = "Entry te&xt:", AutoSize = true, UseMnemonic = true };
+        readonly Label _status = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 24, TextAlign = ContentAlignment.MiddleLeft };
+        List<Entry> _shown = new List<Entry>();
+        public readonly List<Command> Commands = new List<Command>();
+
+        public MainForm(AppSettings app)
+        {
+            _app = app;
+            Text = "Fido";
+            Font = SystemFonts.MessageBoxFont;
+            Size = new Size(900, 640);
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+            _list.AccessibleName = "Entries";
+            _view.AccessibleName = "Entry text";
+            Controls.Add(_listLabel); Controls.Add(_list); Controls.Add(_viewLabel); Controls.Add(_view);
+            Controls.Add(_status);
+            Speech.Attach(_status);
+            BuildCommands();
+            MainMenuStrip = BuildMenu();
+            Controls.Add(MainMenuStrip);
+            Layout += (s, e) => Arrange();
+            _list.SelectedIndexChanged += (s, e) => ShowSelected();
+            _list.KeyDown += ListKeyDown;
+            _list.DoubleClick += (s, e) => EditSelected();
+            Shown += (s, e) => Start();
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() { return new QuietWindowAccessible(this); }
+
+        void Arrange()
+        {
+            int top = MainMenuStrip.Bottom + 8, w = ClientSize.Width - 24, bottom = _status.Top - 8;
+            int half = Math.Max(120, (bottom - top) / 2);
+            _listLabel.Location = new Point(12, top);
+            _list.Bounds = new Rectangle(12, _listLabel.Bottom + 4, w, half - _listLabel.Height - 8);
+            _viewLabel.Location = new Point(12, _list.Bottom + 8);
+            _view.Bounds = new Rectangle(12, _viewLabel.Bottom + 4, w, Math.Max(60, bottom - _viewLabel.Bottom - 4));
+        }
+
+        void Add(string menu, string name, Keys keys, string keyText, Action run)
+        {
+            Commands.Add(new Command { Menu = menu, Name = name, Keys = keys, KeyText = keyText, Run = run });
+        }
+
+        void BuildCommands()
+        {
+            Add("&File", "&New entry", Keys.Control | Keys.N, "Ctrl+N", NewEntry);
+            Add("&File", "Add a &quote", Keys.Control | Keys.Q, "Ctrl+Q", () => QuotesWindow.NewQuote(this, _journal, Save));
+            Add("&File", "&Attach a quote to this entry", Keys.Control | Keys.Shift | Keys.A, "Ctrl+Shift+A", AttachQuote);
+            Add("&File", "&Import a diary", Keys.Control | Keys.I, "Ctrl+I", Import);
+            Add("&File", "&Back up now", Keys.Control | Keys.B, "Ctrl+B", () => BackUp(true));
+            Add("&File", "&Settings", Keys.Control | Keys.Shift | Keys.S, "Ctrl+Shift+S", OpenSettings);
+            Add("&File", "E&xit", Keys.Alt | Keys.F4, "Alt+F4", Close);
+            Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
+            Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
+            Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
+            Add("&Go", "&Quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", () => { using (var w = new QuotesWindow(_journal, Save)) w.ShowDialog(this); });
+            Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", MissingTimes);
+            Add("&Go", "&Newest entry", Keys.Control | Keys.Home, "Ctrl+Home", () => Select(0));
+            Add("&Go", "&Oldest entry", Keys.Control | Keys.End, "Ctrl+End", () => Select(_shown.Count - 1));
+            Add("&Go", "Previous mont&h", Keys.Control | Keys.PageDown, "Ctrl+Page Down", () => JumpMonth(-1));
+            Add("&Go", "Next mon&th", Keys.Control | Keys.PageUp, "Ctrl+Page Up", () => JumpMonth(1));
+            Add("&Help", "&Keyboard shortcuts", Keys.F1, "F1", ShowShortcuts);
+            Add("&Help", "What Fido &will and won't do", Keys.None, "", () => Ui.Info(this, Ui.NoAdvice));
+            Add("&Help", "Check for &updates", Keys.None, "", () => UpdateUi.Check(this, _app, false));
+            Add("&Help", "&About Fido", Keys.None, "", () => Ui.Info(this, "Fido " + Program.VersionNumber + "\r\nYour secrets are safe with me.\r\n\r\nFido is Latin for \"I trust.\""));
+        }
+
+        MenuStrip BuildMenu()
+        {
+            var strip = new MenuStrip();
+            foreach (var group in Commands.GroupBy(c => c.Menu))
+            {
+                var top = new ToolStripMenuItem(group.Key);
+                foreach (var c in group)
+                {
+                    var cmd = c;
+                    var item = new ToolStripMenuItem(c.Name) { ShortcutKeyDisplayString = c.KeyText };
+                    item.Click += (s, e) => cmd.Run();
+                    top.DropDownItems.Add(item);
+                }
+                strip.Items.Add(top);
+            }
+            return strip;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var c = Commands.FirstOrDefault(x => x.Keys != Keys.None && x.Keys == keyData && x.Keys != (Keys.Alt | Keys.F4));
+            if (c != null && (ActiveControl == _list || !(keyData == (Keys.Control | Keys.Home) || keyData == (Keys.Control | Keys.End)))) { c.Run(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        // ---- opening and saving ----
+
+        void Start()
+        {
+            if (!_app.FirstRunDone || string.IsNullOrEmpty(_app.JournalFile))
+            {
+                if (!FirstRun.Run(this, _app, out _password)) { Close(); return; }
+                Storage.SaveAppSettings(_app);
+                if (File.Exists(_app.JournalFile)) { if (!Open()) { Close(); return; } }
+                else { _journal = new Journal(); Save(); }
+            }
+            else if (!Open()) { Close(); return; }
+            Refill(null);
+            BackUpDaily();
+            Speech.Say(_journal.Entries.Count == 0 ? "Fido is ready. Your journal is empty. Press Control N to write your first entry." : "Fido is ready. " + DateText.Count(_journal.Entries.Count, "entry", "entries") + ".", false);
+            _list.Focus();
+            if (_app.CheckUpdatesAtStart) UpdateUi.CheckQuietly(this, _app);
+        }
+
+        bool Open()
+        {
+            string file = _app.JournalFile;
+            if (!File.Exists(file))
+            {
+                int c = Ui.Choose(this, "Journal not found", "Fido couldn't find your journal at " + file + ".", "Find it", "Start a new journal there", "Exit");
+                if (c == 0)
+                {
+                    using (var d = new OpenFileDialog { Filter = "Fido journals (*.fido)|*.fido|All files|*.*", Title = "Find your journal" })
+                    {
+                        if (d.ShowDialog(this) != DialogResult.OK) return false;
+                        _app.JournalFile = d.FileName; Storage.SaveAppSettings(_app);
+                        return Open();
+                    }
+                }
+                if (c == 1) { _journal = new Journal(); Save(); return true; }
+                return false;
+            }
+            string pw = null;
+            for (int tries = 0; ; tries++)
+            {
+                if (Storage.IsLocked(file))
+                {
+                    pw = Ui.AskPassword(this, "Fido", tries == 0 ? "Type your journal's password." : "That password didn't open your journal. Try again.");
+                    if (pw == null) return false;
+                }
+                try { _journal = Storage.Load(file, pw); _password = pw; return true; }
+                catch (WrongPasswordException) { if (!Storage.IsLocked(file)) throw; }
+                catch (JournalFileException ex) { Ui.Problem(this, ex.Message + "\r\n\r\nBackups are in " + Storage.BackupFolderFor(_app, file) + "."); return false; }
+            }
+        }
+
+        public void Save()
+        {
+            try { Storage.Save(_journal, _app.JournalFile, _password); }
+            catch (Exception ex) { Ui.Problem(this, "Fido couldn't save your journal: " + ex.Message + "\r\nYour last saved copy is still there."); }
+        }
+
+        void BackUpDaily()
+        {
+            if (_app.BackupsOff || (DateTime.Now - _app.LastBackup).TotalHours < 20) return;
+            BackUp(false);
+        }
+
+        void BackUp(bool say)
+        {
+            try
+            {
+                Save();
+                var f = Storage.Backup(_app, _app.JournalFile);
+                Storage.SaveAppSettings(_app);
+                if (say) Speech.Say("Backed up to " + Path.GetDirectoryName(f) + ".");
+            }
+            catch (Exception ex) { if (say) Ui.Problem(this, "The backup didn't work: " + ex.Message); }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Storage.SaveAppSettings(_app);
+            base.OnFormClosed(e);
+        }
+
+        // ---- the list ----
+
+        /// <summary>
+        /// The whole entry on one line, for the list: nothing is cut off, so the screen reader reads all of it.
+        /// </summary>
+        public static string Line(Entry e, Journal j)
+        {
+            var parts = new List<string> { DateText.DateAndTime(e.When) + (e.TimeGuessed ? " (time missing)" : "") };
+            parts.Add(e.DoingText());
+            if (!string.IsNullOrEmpty(e.Feeling)) parts.Add("Feeling " + e.Feeling.ToLowerInvariant());
+            if (e.MusicText().Length > 0) parts.Add("Music: " + e.MusicText());
+            parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
+            if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
+            foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
+            return string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('.', ' ')).Where(p => p.Length > 0)) + ".";
+        }
+
+        public static string FullText(Entry e, Journal j)
+        {
+            var lines = new List<string> { DateText.DateAndTime(e.When) + (e.TimeGuessed ? " (no time was written; this is a placeholder)" : "") };
+            if (e.DoingText().Length > 0) lines.Add(e.DoingText());
+            if (!string.IsNullOrEmpty(e.Feeling)) lines.Add("Feeling " + e.Feeling.ToLowerInvariant());
+            if (e.MusicText().Length > 0) lines.Add("Music: " + e.MusicText());
+            if (e.Tags.Count > 0) lines.Add("Tags: " + string.Join(", ", e.Tags));
+            lines.Add("");
+            lines.Add(e.Text ?? "");
+            foreach (var id in e.QuoteIds)
+            {
+                var q = j.FindQuote(id);
+                if (q != null) { lines.Add(""); lines.Add("Quote: " + QuoteDialog.Line(q)); }
+            }
+            return string.Join("\r\n", lines).Replace("\r\n", "\n").Replace("\n", "\r\n");
+        }
+
+        void Refill(Entry select)
+        {
+            _shown = _journal.Newest().ToList();
+            _list.BeginUpdate();
+            _list.Items.Clear();
+            if (_shown.Count == 0) _list.Items.Add("No entries yet. Press Control N to write one.");
+            foreach (var e in _shown) _list.Items.Add(Line(e, _journal));
+            _list.EndUpdate();
+            int i = select == null ? 0 : _shown.IndexOf(select);
+            if (_list.Items.Count > 0) _list.SelectedIndex = Math.Max(0, i);
+            ShowSelected();
+            Text = "Fido - " + Path.GetFileNameWithoutExtension(_app.JournalFile ?? "Journal");
+        }
+
+        Entry Selected { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i] : null; } }
+
+        void ShowSelected() { var e = Selected; _view.Text = e == null ? "" : FullText(e, _journal); }
+
+        public void Select(Entry e) { int i = _shown.IndexOf(e); if (i >= 0) { _list.SelectedIndex = i; _list.Focus(); } }
+
+        void Select(int i) { if (_shown.Count == 0) return; _list.SelectedIndex = Math.Max(0, Math.Min(_shown.Count - 1, i)); _list.Focus(); }
+
+        void ListKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter && e.Modifiers == Keys.None) { EditSelected(); e.Handled = e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Delete && e.Modifiers == Keys.None) { DeleteSelected(); e.Handled = e.SuppressKeyPress = true; }
+        }
+
+        void JumpMonth(int direction)
+        {
+            var cur = Selected;
+            if (cur == null) return;
+            var month = new DateTime(cur.When.Year, cur.When.Month, 1);
+            Entry target = direction < 0
+                ? _shown.FirstOrDefault(x => x.When < month)                                  // newest entry of an earlier month
+                : _shown.LastOrDefault(x => x.When >= month.AddMonths(1));                    // oldest entry of a later month
+            if (target == null) { Speech.Say(direction < 0 ? "No earlier months." : "No later months."); return; }
+            if (direction > 0) target = _shown.Where(x => x.When.Year == target.When.Year && x.When.Month == target.When.Month).First();
+            Select(target);
+            Speech.Say(DateText.MonthYear(target.When) + ", " + DateText.Count(_shown.Count(x => x.When.Year == target.When.Year && x.When.Month == target.When.Month), "entry", "entries") + ".", false);
+        }
+
+        // ---- commands ----
+
+        void NewEntry()
+        {
+            var e = new Entry { When = DateText.ToMinute(DateTime.Now) };
+            using (var d = new EntryDialog(_journal, e, true, !_app.MusicAutoOff))
+            {
+                var r = d.ShowDialog(this);
+                if (d.JournalListsChanged) Save();
+                if (r != DialogResult.OK) return;
+                _journal.Entries.Add(e);
+                Save();
+                Refill(e);
+                Speech.Say("Entry saved.");
+            }
+        }
+
+        void EditSelected()
+        {
+            var e = Selected;
+            if (e == null) return;
+            using (var d = new EntryDialog(_journal, e, false))
+            {
+                var r = d.ShowDialog(this);
+                if (d.JournalListsChanged) Save();
+                if (r != DialogResult.OK) return;
+                Save();
+                Refill(e);
+                Speech.Say("Entry saved.");
+            }
+        }
+
+        void DeleteSelected()
+        {
+            var e = Selected;
+            if (e == null) return;
+            if (!Ui.YesNo(this, "Delete the entry from " + DateText.DateAndTime(e.When) + "? A copy stays in your backups.", false)) return;
+            int i = _list.SelectedIndex;
+            _journal.Entries.Remove(e);
+            Save();
+            Refill(null);
+            Select(Math.Min(i, _shown.Count - 1));
+            Speech.Say("Entry deleted.");
+        }
+
+        void GoToDate()
+        {
+            using (var d = new DialogForm("Go to a date"))
+            {
+                var box = new TextBox();
+                d.AddText("Type a date any way you like: July 4, 2019, or 7/4/2019, or yesterday. If you don't remember everything, July 4 shows that day in every year, July 2019 goes to that month, and 2019 goes to that year.");
+                d.AddRow("&Date:", box);
+                d.AddButton("Go", DialogResult.OK);
+                d.AddButton("Cancel", DialogResult.Cancel);
+                d.Shown += (s, e) => box.Focus();
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                GoToTyped(box.Text);
+            }
+        }
+
+        /// <summary>Goes where the typed words say: a whole date, a day without a year, a month, or a year.</summary>
+        public void GoToTyped(string typed)
+        {
+            if (_shown.Count == 0) { Speech.Say("There are no entries yet."); return; }
+            int y, m, day;
+            switch (DateText.TryPartial(typed, out y, out m, out day))
+            {
+                case DateText.Partial.MonthDay:
+                    var onDay = _shown.Where(x => x.When.Month == m && x.When.Day == day).OrderByDescending(x => x.When.Year).ThenBy(x => x.When).ToList();
+                    string name = new DateTime(2000, m, day).ToString("MMMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                    if (onDay.Count == 0) { Speech.Say("No entries on " + name + " in any year."); return; }
+                    if (onDay.Select(x => x.When.Year).Distinct().Count() == 1) { GoTo(onDay[0].When.Date); return; }
+                    using (var w = new FindWindow(_journal, onDay, "Entries on " + name + ", every year"))
+                        if (w.ShowDialog(this) == DialogResult.OK && w.Chosen != null) Select(w.Chosen);
+                    return;
+                case DateText.Partial.MonthYear:
+                    GoToRange(new DateTime(y, m, 1), new DateTime(y, m, 1).AddMonths(1), DateText.MonthYear(new DateTime(y, m, 1)));
+                    return;
+                case DateText.Partial.Month:
+                    var latest = _shown.FirstOrDefault(x => x.When.Month == m);
+                    if (latest == null) { Speech.Say("No entries in " + new DateTime(2000, m, 1).ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + " in any year."); return; }
+                    GoToRange(new DateTime(latest.When.Year, m, 1), new DateTime(latest.When.Year, m, 1).AddMonths(1), DateText.MonthYear(latest.When) + ", the most recent one. Type a year too for another");
+                    return;
+                case DateText.Partial.Year:
+                    GoToRange(new DateTime(y, 1, 1), new DateTime(y + 1, 1, 1), y.ToString());
+                    return;
+            }
+            DateTime date;
+            if (!DateText.TryDate(typed, DateTime.Today, out date)) { Speech.Say("Fido couldn't read that date. Try something like July 4, 2019, or just July 4."); return; }
+            GoTo(date);
+        }
+
+        /// <summary>Goes to the first entry in a stretch of time, or the nearest one if it has none.</summary>
+        void GoToRange(DateTime from, DateTime to, string name)
+        {
+            var inside = _shown.Where(x => x.When >= from && x.When < to).ToList();
+            if (inside.Count == 0)
+            {
+                var nearest = _shown.OrderBy(x => Math.Abs((x.When - from).TotalDays)).First();
+                Select(nearest);
+                Speech.Say("No entries in " + name + ". The nearest is " + DateText.Date(nearest.When) + ".", false);
+                return;
+            }
+            Select(inside.Last());
+            Speech.Say(name + ": " + DateText.Count(inside.Count, "entry", "entries") + ". This is the first one.", false);
+        }
+
+        public void GoTo(DateTime day)
+        {
+            if (_shown.Count == 0) return;
+            var onDay = _shown.Where(x => x.When.Date == day.Date).ToList();
+            if (onDay.Count > 0)
+            {
+                Select(onDay.Last());   // the first entry of that day
+                Speech.Say(DateText.Date(day) + ": " + DateText.Count(onDay.Count, "entry", "entries") + ".", false);
+                return;
+            }
+            var nearest = _shown.OrderBy(x => Math.Abs((x.When.Date - day.Date).TotalDays)).First();
+            Select(nearest);
+            Speech.Say("No entries on " + DateText.Date(day) + ". The nearest is " + DateText.Date(nearest.When) + ".", false);
+        }
+
+        void AttachQuote()
+        {
+            var e = Selected;
+            if (e == null) { Speech.Say("Choose an entry first."); return; }
+            var choices = new List<string> { "A new quote" };
+            var saved = _journal.Quotes.Where(x => !e.QuoteIds.Contains(x.Id)).OrderByDescending(x => x.Added).ToList();
+            if (saved.Count > 0) choices.Add("A saved quote");
+            if (e.QuoteIds.Count > 0) choices.Add("Take a quote off this entry");
+            int c = choices.Count == 1 ? 0 : Ui.Choose(this, "Attach a quote", "The quote stays separate from what you wrote in the entry from " + DateText.DateAndTime(e.When) + ".", choices.ToArray());
+            if (c < 0) return;
+            string pick = choices[c];
+            if (pick == "A new quote")
+            {
+                var q = QuotesWindow.NewQuote(this, _journal, () => { });
+                if (q == null) return;
+                e.QuoteIds.Add(q.Id);
+            }
+            else if (pick == "A saved quote")
+            {
+                var q = PickQuote("Attach a saved quote", saved);
+                if (q == null) return;
+                e.QuoteIds.Add(q.Id);
+            }
+            else
+            {
+                var on = e.QuoteIds.Select(id => _journal.FindQuote(id)).Where(x => x != null).ToList();
+                var q = PickQuote("Take a quote off this entry", on);
+                if (q == null) return;
+                e.QuoteIds.Remove(q.Id);
+                Save(); Refill(e);
+                Speech.Say("Quote taken off this entry. It's still in your quotes.");
+                return;
+            }
+            Save(); Refill(e);
+            Speech.Say("Quote attached.");
+        }
+
+        Quote PickQuote(string title, List<Quote> quotes)
+        {
+            if (quotes.Count == 1 && title.StartsWith("Take")) return quotes[0];
+            using (var d = new DialogForm(title))
+            {
+                var list = new ListBox { Size = new Size(DialogForm.TextWidth, 220) };
+                foreach (var q in quotes) list.Items.Add(QuoteDialog.Line(q));
+                list.SelectedIndex = 0;
+                d.AddRow("&Quotes:", list);
+                d.AddButton("OK", DialogResult.OK);
+                d.AddButton("Cancel", DialogResult.Cancel);
+                list.DoubleClick += (s, ev) => d.DialogResult = DialogResult.OK;
+                d.Shown += (s, ev) => list.Focus();
+                return d.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0 ? quotes[list.SelectedIndex] : null;
+            }
+        }
+
+        void Find()
+        {
+            using (var w = new FindWindow(_journal))
+                if (w.ShowDialog(this) == DialogResult.OK && w.Chosen != null) Select(w.Chosen);
+        }
+
+        void OnThisDay()
+        {
+            var today = DateTime.Today;
+            var hits = _journal.Entries.Where(e => e.When.Month == today.Month && e.When.Day == today.Day && e.When.Year != today.Year)
+                .OrderByDescending(e => e.When.Year).ThenBy(e => e.When).ToList();
+            using (var w = new FindWindow(_journal, hits, "On this day: " + today.ToString("MMMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"))))
+                if (w.ShowDialog(this) == DialogResult.OK && w.Chosen != null) Select(w.Chosen);
+        }
+
+        void MissingTimes()
+        {
+            var hits = _journal.Entries.Where(e => e.TimeGuessed).OrderBy(e => e.When).ToList();
+            using (var w = new FindWindow(_journal, hits, "Entries missing a time"))
+                if (w.ShowDialog(this) == DialogResult.OK && w.Chosen != null) { Select(w.Chosen); EditSelected(); }
+        }
+
+        void Import()
+        {
+            var r = ImportUi.Run(this, _app, _journal, () => BackUp(false), Save);
+            if (r != null) Refill(Selected);
+        }
+
+        void OpenSettings()
+        {
+            using (var d = new SettingsDialog(_app, _password != null))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (d.PasswordChange != null)
+                {
+                    _password = d.PasswordChange.Length == 0 ? null : d.PasswordChange;
+                    Save();
+                    BackUp(false);
+                    Speech.Say(_password == null ? "Your journal no longer has a password." : "Your journal's password is set.");
+                }
+                Storage.SaveAppSettings(_app);
+            }
+        }
+
+        void ShowShortcuts()
+        {
+            var lines = new List<string> { "Keyboard shortcuts", "" };
+            foreach (var g in Commands.GroupBy(c => RowLayout.NoMnemonic(c.Menu)))
+            {
+                lines.Add(g.Key + " menu:");
+                foreach (var c in g.Where(c => c.KeyText.Length > 0)) lines.Add("  " + RowLayout.NoMnemonic(c.Name) + ": " + c.KeyText);
+                lines.Add("");
+            }
+            lines.Add("In the list of entries:");
+            lines.Add("  Open an entry: Enter");
+            lines.Add("  Delete an entry: Delete");
+            lines.Add("  Read the whole entry: Tab to the entry text");
+            lines.Add("");
+            lines.Add("While writing an entry:");
+            lines.Add("  Save: Ctrl+S or Ctrl+Enter");
+            lines.Add("  Close without saving: Escape (Fido asks first if anything changed)");
+            using (var d = new DialogForm("Keyboard shortcuts"))
+            {
+                var box = DialogForm.Reading(string.Join("\n", lines), 380);
+                d.AddRow("&Shortcuts:", box);
+                d.AddButton("Close", DialogResult.Cancel);
+                d.Shown += (s, e) => box.Focus();
+                d.ShowDialog(this);
+            }
+        }
+    }
+
+    /// <summary>Find words, or show a given list of entries (On this day, Entries missing a time). Enter goes to one.</summary>
+    public class FindWindow : DialogForm
+    {
+        readonly Journal _j;
+        readonly TextBox _words = new TextBox();
+        readonly ListBox _results = new ListBox { Size = new Size(TextWidth + 200, 300), IntegralHeight = false };
+        List<Entry> _hits = new List<Entry>();
+        public Entry Chosen;
+
+        public FindWindow(Journal j) : base("Find words")
+        {
+            _j = j;
+            AddRow("&Words:", _words);
+            AddRow("&Results:", _results);
+            AddButton("Go to entry", DialogResult.OK);
+            AddButton("Close", DialogResult.Cancel);
+            AcceptButton = null;
+            _words.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Search(); e.Handled = e.SuppressKeyPress = true; } };
+            _words.TextChanged += (s, e) => { if (_words.Text.Trim().Length >= 3) Search(false); };
+            Wire();
+            Shown += (s, e) => _words.Focus();
+        }
+
+        public FindWindow(Journal j, List<Entry> entries, string title) : base(title)
+        {
+            _j = j;
+            AddRow("&Entries:", _results);
+            AddButton("Go to entry", DialogResult.OK);
+            AddButton("Close", DialogResult.Cancel);
+            AcceptButton = null;
+            Wire();
+            Show(entries);
+            Shown += (s, e) => { _results.Focus(); Speech.Say(entries.Count == 0 ? "None found." : DateText.Count(entries.Count, "entry", "entries") + ".", false); };
+        }
+
+        void Wire()
+        {
+            _results.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Go(); e.Handled = e.SuppressKeyPress = true; } };
+            _results.DoubleClick += (s, e) => Go();
+            FormClosing += (s, e) => { if (DialogResult == DialogResult.OK && Chosen == null) { int i = _results.SelectedIndex; if (i >= 0 && i < _hits.Count) Chosen = _hits[i]; } };
+        }
+
+        void Go()
+        {
+            int i = _results.SelectedIndex;
+            if (i < 0 || i >= _hits.Count) return;
+            Chosen = _hits[i];
+            DialogResult = DialogResult.OK;
+        }
+
+        void Show(List<Entry> entries)
+        {
+            _hits = entries;
+            _results.BeginUpdate();
+            _results.Items.Clear();
+            foreach (var e in entries) _results.Items.Add(MainForm.Line(e, _j));
+            if (entries.Count == 0) _results.Items.Add("None found");
+            _results.EndUpdate();
+            _results.SelectedIndex = 0;
+        }
+
+        public static List<Entry> Matches(Journal j, string words)
+        {
+            var terms = Fingerprint.Normal(words).Split(' ').Where(t => t.Length > 0).ToList();
+            if (terms.Count == 0) return new List<Entry>();
+            Func<Entry, string> all = e => Fingerprint.Normal(e.Text + " " + e.Feeling + " " + e.Doing + " " + e.DoingDetail + " " + e.Music + " " + string.Join(" ", e.Tags)
+                + " " + string.Join(" ", e.QuoteIds.Select(id => j.FindQuote(id)).Where(q => q != null).Select(q => q.Text + " " + q.Author)));
+            return j.Newest().Where(e => { var s = all(e); return terms.All(s.Contains); }).ToList();
+        }
+
+        void Search(bool speak = true)
+        {
+            Show(Matches(_j, _words.Text));
+            if (speak) { Speech.Say(_hits.Count == 0 ? "No entries found." : DateText.Count(_hits.Count, "entry", "entries") + " found.", false); if (_hits.Count > 0) _results.Focus(); }
+        }
+    }
+
+    public class QuotesWindow : DialogForm
+    {
+        readonly Journal _j; readonly Action _save;
+        readonly ListBox _list = new ListBox { Size = new Size(TextWidth + 120, 300), IntegralHeight = false };
+        List<Quote> _shown;
+
+        public QuotesWindow(Journal j, Action save) : base("Quotes")
+        {
+            _j = j; _save = save;
+            AddRow("&Quotes:", _list);
+            var add = AddButton("&New quote", DialogResult.None); var edit = AddButton("&Edit", DialogResult.None); var del = AddButton("&Delete", DialogResult.None);
+            AddButton("Close", DialogResult.Cancel);
+            add.Click += (s, e) => { var q = NewQuote(this, _j, _save); if (q != null) Fill(q); };
+            edit.Click += (s, e) => Edit(); del.Click += (s, e) => Delete();
+            _list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Edit(); e.Handled = e.SuppressKeyPress = true; } else if (e.KeyCode == Keys.Delete) { Delete(); e.Handled = true; } };
+            Fill(null);
+            Shown += (s, e) => _list.Focus();
+        }
+
+        public static Quote NewQuote(IWin32Window owner, Journal j, Action save)
+        {
+            var q = new Quote();
+            using (var d = new QuoteDialog(q, true))
+            {
+                if (d.ShowDialog(owner) != DialogResult.OK) return null;
+                j.Quotes.Add(q); save();
+                Speech.Say("Quote saved.");
+                return q;
+            }
+        }
+
+        void Fill(Quote select)
+        {
+            _shown = _j.Quotes.OrderByDescending(q => q.Added).ToList();
+            _list.Items.Clear();
+            foreach (var q in _shown) _list.Items.Add(QuoteDialog.Line(q) + ". Added " + DateText.Date(q.Added) + ".");
+            if (_shown.Count == 0) _list.Items.Add("No quotes yet");
+            _list.SelectedIndex = select == null ? 0 : Math.Max(0, _shown.IndexOf(select));
+        }
+
+        Quote Sel { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i] : null; } }
+
+        void Edit()
+        {
+            var q = Sel; if (q == null) return;
+            using (var d = new QuoteDialog(q, false)) if (d.ShowDialog(this) == DialogResult.OK) { _save(); Fill(q); Speech.Say("Quote saved."); }
+        }
+
+        void Delete()
+        {
+            var q = Sel; if (q == null) return;
+            int used = _j.Entries.Count(e => e.QuoteIds.Contains(q.Id));
+            if (!Ui.YesNo(this, "Delete this quote?" + (used > 0 ? " It's attached to " + DateText.Count(used, "entry", "entries") + "; it will be taken off them. The entries stay." : ""), false)) return;
+            foreach (var e in _j.Entries) e.QuoteIds.Remove(q.Id);
+            _j.Quotes.Remove(q); _save(); Fill(null); Speech.Say("Quote deleted.");
+        }
+    }
+}

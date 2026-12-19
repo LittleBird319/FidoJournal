@@ -1,0 +1,228 @@
+// Fido - building blocks for windows.
+// Only standard Windows controls are used. Every field has a visible label with an Alt access key, placed just
+// before it in tab order and also set as its accessible name, so screen readers name each field.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Fido
+{
+    /// <summary>A window's accessibility object with no name: JAWS already reads the title, and would say it twice.</summary>
+    public class QuietWindowAccessible : Control.ControlAccessibleObject
+    {
+        public QuietWindowAccessible(Control owner) : base(owner) { }
+        public override string Name { get { return null; } set { } }
+    }
+
+    /// <summary>Labeled fields top to bottom: labels on the left, fields on the right.</summary>
+    public class RowLayout
+    {
+        public const int FieldWidth = 320;
+        public const int TextWidth = 560;
+        const int Gap = 8;
+
+        class Row { public Label Label; public Control Field; public bool Wide; public bool Hidden; }
+        readonly List<Row> _rows = new List<Row>();
+        readonly Control _host;
+        public Action Changed;
+
+        public RowLayout(Control host) { _host = host; }
+
+        public static string NoMnemonic(string s) { return s.Replace("&&", "\u0001").Replace("&", "").Replace("\u0001", "&"); }
+
+        public Label AddRow(string labelText, Control field)
+        {
+            var label = new Label { Text = labelText, AutoSize = true, UseMnemonic = true };
+            field.AccessibleName = NoMnemonic(labelText).TrimEnd(':');
+            if (field.Width < FieldWidth && !(field is CheckBox) && !(field is Button)) field.Width = FieldWidth;
+            _host.Controls.Add(label);
+            _host.Controls.Add(field);
+            _rows.Add(new Row { Label = label, Field = field });
+            return label;
+        }
+
+        public void AddWide(Control c)
+        {
+            _host.Controls.Add(c);
+            _rows.Add(new Row { Field = c, Wide = true });
+        }
+
+        public Label AddText(string text)
+        {
+            var l = new Label { Text = text, AutoSize = false, UseMnemonic = false };
+            AddWide(l);
+            return l;
+        }
+
+        public void SetRowVisible(Control field, bool visible)
+        {
+            foreach (var r in _rows) if (r.Field == field) r.Hidden = !visible;
+            if (Changed != null) Changed();
+        }
+
+        public bool IsRowVisible(Control field) { return _rows.Any(r => r.Field == field && !r.Hidden); }
+
+        public Size Arrange(int left, int top)
+        {
+            var font = _host.Font;
+            int labelCol = 0;
+            foreach (var r in _rows) if (r.Label != null && !r.Hidden) labelCol = Math.Max(labelCol, r.Label.PreferredSize.Width);
+            int y = top, right = left + TextWidth;
+            foreach (var r in _rows)
+            {
+                r.Field.Visible = !r.Hidden;
+                if (r.Label != null) r.Label.Visible = !r.Hidden;
+                if (r.Hidden) continue;
+                if (r.Wide)
+                {
+                    var text = r.Field as Label;
+                    if (text != null && !text.AutoSize)
+                    {
+                        var m = TextRenderer.MeasureText(text.Text, font, new Size(TextWidth, 0), TextFormatFlags.WordBreak);
+                        text.Size = new Size(TextWidth, m.Height + 4);
+                    }
+                    r.Field.Location = new Point(left, y);
+                    var size = r.Field.AutoSize ? r.Field.PreferredSize : r.Field.Size;
+                    if (r.Field.AutoSize) r.Field.Size = size;
+                    right = Math.Max(right, left + size.Width);
+                    y += size.Height + Gap;
+                }
+                else
+                {
+                    if (r.Field is Button && r.Field.Text.Length > 0) r.Field.Size = new Size(Math.Max(110, r.Field.PreferredSize.Width), r.Field.PreferredSize.Height);
+                    int h = Math.Max(r.Field.Height, r.Label.PreferredSize.Height);
+                    r.Label.Location = new Point(left, y + Math.Min(4, (h - r.Label.PreferredSize.Height) / 2));
+                    r.Field.Location = new Point(left + labelCol + 12, y);
+                    right = Math.Max(right, r.Field.Right);
+                    y += h + Gap;
+                }
+            }
+            return new Size(right, y);
+        }
+    }
+
+    public class DialogForm : Form
+    {
+        public const int FieldWidth = RowLayout.FieldWidth;
+        public const int TextWidth = RowLayout.TextWidth;
+        const int Gap = 8, Edge = 14;
+
+        public readonly RowLayout Rows;
+        readonly List<Button> _buttons = new List<Button>();
+
+        public DialogForm(string title)
+        {
+            Text = title;
+            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+            Rows = new RowLayout(this);
+            Rows.Changed = () => { if (IsHandleCreated) Relayout(); };
+            Load += (s, e) => Relayout();
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() { return new QuietWindowAccessible(this); }
+
+        public Label AddRow(string labelText, Control field) { return Rows.AddRow(labelText, field); }
+        public void AddWide(Control c) { Rows.AddWide(c); }
+        public Label AddText(string text) { return Rows.AddText(text); }
+        public void SetRowVisible(Control field, bool visible) { Rows.SetRowVisible(field, visible); }
+
+        public Button AddButton(string text, DialogResult result)
+        {
+            var b = new Button { Text = text, DialogResult = result, AutoSize = true, MinimumSize = new Size(90, 0) };
+            Controls.Add(b);
+            _buttons.Add(b);
+            if (result == DialogResult.OK && AcceptButton == null) AcceptButton = b;
+            if (result == DialogResult.Cancel) CancelButton = b;
+            return b;
+        }
+
+        public void Relayout()
+        {
+            SuspendLayout();
+            var end = Rows.Arrange(Edge, Edge);
+            int right = end.Width, y = end.Height + Gap;
+            int x = right, bh = 0;
+            for (int i = _buttons.Count - 1; i >= 0; i--)
+            {
+                var b = _buttons[i];
+                var sz = b.PreferredSize;
+                b.Size = new Size(Math.Max(90, sz.Width), sz.Height);
+                x -= b.Width;
+                b.Location = new Point(x, y);
+                x -= Gap;
+                bh = Math.Max(bh, b.Height);
+            }
+            ClientSize = new Size(right + Edge, y + bh + Edge);
+            ResumeLayout();
+        }
+
+        /// <summary>A read-only box of text that a screen reader can arrow through line by line.</summary>
+        public static TextBox Reading(string text, int height)
+        {
+            return new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = (text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n"), Size = new Size(TextWidth, height), TabStop = true, BackColor = SystemColors.Window };
+        }
+    }
+
+    public static class Ui
+    {
+        /// <summary>For automatic tests: messages are collected here instead of shown.</summary>
+        public static List<string> TestMessages;
+        public static void Info(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        public static void Problem(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        public static bool YesNo(IWin32Window owner, string text, bool defaultYes)
+        {
+            return MessageBox.Show(owner, text, "Fido", MessageBoxButtons.YesNo, MessageBoxIcon.Question, defaultYes ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
+
+        /// <summary>A question with several answers, as buttons. Returns the index chosen, or -1 for Escape.</summary>
+        public static int Choose(IWin32Window owner, string title, string question, params string[] answers)
+        {
+            using (var d = new DialogForm(title))
+            {
+                d.AddText(question);
+                int chosen = -1;
+                for (int i = 0; i < answers.Length; i++)
+                {
+                    int n = i;
+                    var b = d.AddButton(answers[i], DialogResult.None);
+                    b.Click += (s, e) => { chosen = n; d.DialogResult = DialogResult.OK; };
+                }
+                var cancel = new Button { DialogResult = DialogResult.Cancel, Size = new Size(0, 0), TabStop = false };
+                d.Controls.Add(cancel); d.CancelButton = cancel;
+                return d.ShowDialog(owner) == DialogResult.OK ? chosen : -1;
+            }
+        }
+
+        /// <summary>Asks for a password. Returns null if the user cancels.</summary>
+        public static string AskPassword(IWin32Window owner, string title, string question)
+        {
+            using (var d = new DialogForm(title))
+            {
+                d.AddText(question);
+                var box = new TextBox { UseSystemPasswordChar = true };
+                d.AddRow("&Password:", box);
+                d.AddButton("OK", DialogResult.OK);
+                d.AddButton("Cancel", DialogResult.Cancel);
+                d.Shown += (s, e) => box.Focus();
+                return d.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
+            }
+        }
+
+        public const string NoAdvice =
+            "Fido is a diary. It is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, " +
+            "and it is not allowed to act like one. When Fido talks with you, it asks questions and remembers what you've " +
+            "written, but it never gives medical, mental health, legal, financial or other professional advice. " +
+            "If you need that kind of help, please reach out to a qualified person.\r\n\r\n" +
+            "Everything you write stays on this computer. Fido doesn't send your journal anywhere.";
+    }
+}

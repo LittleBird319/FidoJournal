@@ -1,0 +1,243 @@
+// Fido - files: the journal, its backups, and Fido's own settings.
+// The journal is JSON. With a password, it's locked with AES-256 (key made from the password with PBKDF2),
+// and checked with HMAC-SHA256 so a damaged or tampered file is noticed instead of read wrongly.
+// Saving writes a temporary file first and then swaps it in, so a power cut never leaves a half-written journal.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Fido
+{
+    public class JournalFileException : Exception { public JournalFileException(string m) : base(m) { } }
+
+    [DataContract]
+    public class AppSettings
+    {
+        [DataMember(Order = 1)] public bool FirstRunDone;
+        /// <summary>The journal file. Empty until first run picks a place.</summary>
+        [DataMember(Order = 2)] public string JournalFile;
+        /// <summary>Take filler words (um, uh) out of recordings and transcribed files. On by default.</summary>
+        [DataMember(Order = 3)] public bool KeepFillers;
+        /// <summary>The filler words to take out. Empty means Fido's own list.</summary>
+        [DataMember(Order = 4)] public List<string> FillerWords = new List<string>();
+        /// <summary>Time given to imported entries that have none, in minutes after midnight (720 = 12:00 PM).</summary>
+        [DataMember(Order = 5)] public int DefaultImportMinutes = 720;
+        [DataMember(Order = 6)] public bool BackupsOff;
+        /// <summary>A second place for backups (an external drive or a synced folder). Empty: beside the journal.</summary>
+        [DataMember(Order = 7)] public string BackupFolder;
+        [DataMember(Order = 8)] public int BackupsKept = 20;
+        [DataMember(Order = 9)] public bool CheckUpdatesAtStart = true;
+        [DataMember(Order = 10)] public string SkippedVersion;
+        [DataMember(Order = 11)] public string UpdateFeedUrl;
+        [DataMember(Order = 12)] public string LastVersion;
+        [DataMember(Order = 13)] public string LastImportFolder;
+        [DataMember(Order = 14)] public DateTime LastBackup;
+        /// <summary>Don't look for music playing when a new entry opens (looking is on by default).</summary>
+        [DataMember(Order = 15)] public bool MusicAutoOff;
+
+        public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
+        public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
+    }
+
+    public static class Storage
+    {
+        static readonly byte[] LockedMark = Encoding.ASCII.GetBytes("FIDOLOCK1");
+        const int Iterations = 200000;
+
+        public static string AppFolder
+        {
+            get { var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fido"); Directory.CreateDirectory(f); return f; }
+        }
+
+        public static string DefaultJournalFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Fido", "My Journal.fido"); }
+        }
+
+        public static string ToJson<T>(T value)
+        {
+            var ser = new DataContractJsonSerializer(typeof(T), new DataContractJsonSerializerSettings { DateTimeFormat = new DateTimeFormat("yyyy-MM-dd'T'HH:mm:ss") });
+            using (var ms = new MemoryStream())
+            {
+                using (var w = JsonReaderWriterFactory.CreateJsonWriter(ms, Encoding.UTF8, false, true, "  ")) ser.WriteObject(w, value);
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
+        }
+
+        public static T FromJson<T>(string json)
+        {
+            var ser = new DataContractJsonSerializer(typeof(T), new DataContractJsonSerializerSettings { DateTimeFormat = new DateTimeFormat("yyyy-MM-dd'T'HH:mm:ss") });
+            using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(json))) return (T)ser.ReadObject(ms);
+        }
+
+        // ---- the journal ----
+
+        public static bool IsLocked(string file)
+        {
+            if (!File.Exists(file)) return false;
+            var head = new byte[LockedMark.Length];
+            using (var f = File.OpenRead(file)) { if (f.Read(head, 0, head.Length) < head.Length) return false; }
+            return head.SequenceEqual(LockedMark);
+        }
+
+        public static byte[] Encode(Journal j, string password)
+        {
+            var plain = Encoding.UTF8.GetBytes(ToJson(j));
+            return string.IsNullOrEmpty(password) ? plain : Lock(plain, password);
+        }
+
+        public static Journal Decode(byte[] data, string password)
+        {
+            byte[] plain = data;
+            if (data.Length >= LockedMark.Length && data.Take(LockedMark.Length).SequenceEqual(LockedMark))
+            {
+                if (string.IsNullOrEmpty(password)) throw new PasswordNeededException();
+                plain = Unlock(data, password);
+            }
+            try
+            {
+                var j = FromJson<Journal>(Encoding.UTF8.GetString(plain).TrimStart('\uFEFF'));
+                if (j.Version > Journal.FileVersion) throw new JournalFileException("This journal was saved by a newer Fido. Update Fido to open it.");
+                if (j.Entries == null) j.Entries = new List<Entry>();
+                if (j.Quotes == null) j.Quotes = new List<Quote>();
+                if (j.ExtraFeelings == null) j.ExtraFeelings = new List<string>();
+                if (j.ExtraDoings == null) j.ExtraDoings = new List<string>();
+                if (j.Dictionary == null) j.Dictionary = new List<string>();
+                foreach (var e in j.Entries)
+                {
+                    if (e.Tags == null) e.Tags = new List<string>();
+                    if (e.QuoteIds == null) e.QuoteIds = new List<string>();
+                    if (string.IsNullOrEmpty(e.Fingerprint)) e.Fingerprint = Fingerprint.Of(e.When, e.Text);
+                }
+                return j;
+            }
+            catch (SerializationException) { throw new JournalFileException("The journal file couldn't be read. It may be damaged; a backup can be opened instead."); }
+        }
+
+        public static Journal Load(string file, string password)
+        {
+            return Decode(File.ReadAllBytes(file), password);
+        }
+
+        /// <summary>Saves through a temporary file, so the journal is never left half written.</summary>
+        public static void Save(Journal j, string file, string password)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)));
+            var data = Encode(j, password);
+            string temp = file + ".saving";
+            File.WriteAllBytes(temp, data);
+            if (File.Exists(file)) File.Replace(temp, file, null);
+            else File.Move(temp, file);
+        }
+
+        static void Keys(string password, byte[] salt, out byte[] aesKey, out byte[] macKey)
+        {
+            using (var kdf = new Rfc2898DeriveBytes(password, salt, Iterations, HashAlgorithmName.SHA256))
+            {
+                var both = kdf.GetBytes(64);
+                aesKey = both.Take(32).ToArray();
+                macKey = both.Skip(32).ToArray();
+            }
+        }
+
+        // Layout: FIDOLOCK1 | salt (16) | iv (16) | cipher text | HMAC (32) over everything before it.
+        static byte[] Lock(byte[] plain, string password)
+        {
+            var salt = new byte[16]; var iv = new byte[16];
+            using (var rng = RandomNumberGenerator.Create()) { rng.GetBytes(salt); rng.GetBytes(iv); }
+            byte[] key, mac;
+            Keys(password, salt, out key, out mac);
+            byte[] cipher;
+            using (var aes = Aes.Create())
+            {
+                aes.Key = key; aes.IV = iv; aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
+                using (var enc = aes.CreateEncryptor()) cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
+            }
+            var body = LockedMark.Concat(salt).Concat(iv).Concat(cipher).ToArray();
+            using (var h = new HMACSHA256(mac)) return body.Concat(h.ComputeHash(body)).ToArray();
+        }
+
+        static byte[] Unlock(byte[] data, string password)
+        {
+            int head = LockedMark.Length;
+            if (data.Length < head + 32 + 16 + 32) throw new JournalFileException("The journal file is damaged.");
+            var salt = data.Skip(head).Take(16).ToArray();
+            var iv = data.Skip(head + 16).Take(16).ToArray();
+            byte[] key, mac;
+            Keys(password, salt, out key, out mac);
+            var body = data.Take(data.Length - 32).ToArray();
+            var tag = data.Skip(data.Length - 32).ToArray();
+            using (var h = new HMACSHA256(mac))
+            {
+                var expect = h.ComputeHash(body);
+                int diff = 0;
+                for (int i = 0; i < 32; i++) diff |= expect[i] ^ tag[i];
+                if (diff != 0) throw new WrongPasswordException();
+            }
+            using (var aes = Aes.Create())
+            {
+                aes.Key = key; aes.IV = iv; aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
+                using (var dec = aes.CreateDecryptor()) return dec.TransformFinalBlock(body, head + 32, body.Length - head - 32);
+            }
+        }
+
+        // ---- backups ----
+
+        public static string BackupFolderFor(AppSettings app, string journalFile)
+        {
+            if (!string.IsNullOrWhiteSpace(app.BackupFolder)) return app.BackupFolder;
+            return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(journalFile)), "Backups");
+        }
+
+        /// <summary>Copies the journal (still locked, if it has a password) into the backup folder, keeping the newest few.</summary>
+        public static string Backup(AppSettings app, string journalFile)
+        {
+            if (!File.Exists(journalFile)) return null;
+            string folder = BackupFolderFor(app, journalFile);
+            Directory.CreateDirectory(folder);
+            string name = Path.GetFileNameWithoutExtension(journalFile);
+            string target = Path.Combine(folder, name + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss") + Path.GetExtension(journalFile));
+            File.Copy(journalFile, target, true);
+            var old = Directory.GetFiles(folder, name + " ????-??-?? ??-??-??" + Path.GetExtension(journalFile)).OrderByDescending(f => f).Skip(Math.Max(1, app.BackupsKept)).ToList();
+            foreach (var f in old) { try { File.Delete(f); } catch { } }
+            app.LastBackup = DateTime.Now;
+            return target;
+        }
+
+        // ---- settings ----
+
+        static string SettingsFile { get { return Path.Combine(AppFolder, "settings.json"); } }
+
+        public static AppSettings LoadAppSettings()
+        {
+            try
+            {
+                if (File.Exists(SettingsFile))
+                {
+                    var s = FromJson<AppSettings>(File.ReadAllText(SettingsFile, Encoding.UTF8));
+                    if (s.FillerWords == null) s.FillerWords = new List<string>();
+                    return s;
+                }
+            }
+            catch { }
+            return new AppSettings();
+        }
+
+        public static void SaveAppSettings(AppSettings s)
+        {
+            try
+            {
+                string temp = SettingsFile + ".saving";
+                File.WriteAllText(temp, ToJson(s), Encoding.UTF8);
+                if (File.Exists(SettingsFile)) File.Replace(temp, SettingsFile, null); else File.Move(temp, SettingsFile);
+            }
+            catch { }
+        }
+    }
+}
