@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.8
+- Emojis: Ctrl+J in an entry (or a quote) opens Fido's emoji picker. Type a word like dog, laugh or heart,
+  press Down Arrow to the list, and Enter puts the emoji where you were typing and closes the picker at once.
+  Emojis you've used are listed first next time.
+- Weather goes in an entry only when you press Alt+N, unless you turn on "Add the weather to every new
+  entry" in Settings, Weather.
+
 What's new in 0.7
 - A new entry opens in the writing field, ready to type.
 - Go straight to any field of an entry: Ctrl+1 date, Ctrl+2 time, Ctrl+3 what you're doing, Ctrl+4 how you're

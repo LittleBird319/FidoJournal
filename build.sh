@@ -15,6 +15,7 @@ if [ -z "$SKIP_TESTS" ]; then
   mono build/tests.exe | grep -v '^PASS' ; rm -f build/tests.exe
 fi
 mcs -target:winexe -langversion:7 -optimize+ -nowarn:162,429 -nostdlib $REFS \
+  -resource:data/emoji.txt,Fido.emoji.txt \
   $(for f in sounds/*.wav; do printf -- '-resource:%s,Fido.Sounds.%s ' "$f" "$(basename "$f")"; done) \
   -out:build/Fido.exe src/*.cs
 cp src/App.config build/Fido.exe.config

@@ -38,6 +38,8 @@ namespace Fido
         readonly Button _record = new Button { Text = "Re&cord (Ctrl+R)" };
         readonly Button _transcribeFile = new Button { Text = "Transcribe audio fro&m a file" };
         readonly Button _spell = new Button { Text = "Chec&k spelling (F7)" };
+        readonly Button _emoji = new Button { Text = "Insert an emo&ji (Ctrl+J)" };
+        TextBox _lastBox;
         /// <summary>Recordings and audio files added in this window, kept with the entry only if it's saved.</summary>
         readonly List<KeyValuePair<string, string>> _pending = new List<KeyValuePair<string, string>>();
         readonly List<string> _temporary = new List<string>();
@@ -67,6 +69,7 @@ namespace Fido
             AddRow("", _record); _record.AccessibleName = "Record";
             AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
             AddRow("", _spell); _spell.AccessibleName = "Check spelling";
+            AddRow("", _emoji); _emoji.AccessibleName = "Insert an emoji";
             AddButton("Sa&ve", DialogResult.OK);
             AddButton("Cancel", DialogResult.Cancel);
             AcceptButton = null; // Enter makes a new line in the entry; Ctrl+S or Save saves.
@@ -90,6 +93,8 @@ namespace Fido
             _record.Click += (s, e) => ToggleRecording();
             _transcribeFile.Click += (s, e) => TranscribeFile();
             _spell.Click += (s, e) => CheckSpelling();
+            _emoji.Click += (s, e) => EmojiPicker.InsertInto(this, _lastBox ?? _text);
+            foreach (var tb in new[] { _text, _tags, _doingDetail, _otherFeeling, _music, _weather }) { var box = tb; box.Enter += (s, e) => _lastBox = box; }
             FormClosed += (s, e) => { if (Audio.Recording) Audio.CancelRecording(); if (_transcribing != null) _transcribing.Cancel(); foreach (var f in _temporary) { try { System.IO.File.Delete(f); } catch { } } };
             DoingChanged(); FeelingChanged();
             _original = Snapshot();
@@ -101,7 +106,7 @@ namespace Fido
             {
                 BeginInvoke((Action)(() => { var f = isNew ? (Control)_text : _date; f.Focus(); if (isNew) _text.Select(_text.TextLength, 0); }));
                 if (_lookForMusic && _music.Text.Length == 0) LookQuietly();
-                if (isNew && _weather.Text.Length == 0 && !string.IsNullOrEmpty(_ctx.App.WeatherPlace)) WeatherQuietly();
+                if (isNew && _weather.Text.Length == 0 && _ctx.App.WeatherAuto && !string.IsNullOrEmpty(_ctx.App.WeatherPlace)) WeatherQuietly();
                 if (StartRecordingWhenShown) BeginInvoke((Action)ToggleRecording);
             };
         }
@@ -365,6 +370,7 @@ namespace Fido
                 if (keyData == (Keys.Control | (Keys.D1 + i)) || keyData == (Keys.Control | (Keys.NumPad1 + i))) { fields[i].Focus(); return true; }
             if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }
             if (keyData == Keys.F7) { CheckSpelling(); return true; }
+            if (keyData == (Keys.Control | Keys.J)) { EmojiPicker.InsertInto(this, ActiveControl as TextBox ?? _lastBox ?? _text); return true; }
             if (keyData == (Keys.Control | Keys.P)) { PlayNewest(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -458,6 +464,12 @@ namespace Fido
             _text.Text = q.Text; _author.Text = q.Author; _source.Text = q.Source;
             _date.Text = DateText.Date(q.Added == default(DateTime) ? DateTime.Today : q.Added);
             Shown += (s, e) => _text.Focus();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.J)) { EmojiPicker.InsertInto(this, ActiveControl as TextBox ?? _text); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

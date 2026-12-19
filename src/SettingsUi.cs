@@ -19,6 +19,7 @@ namespace Fido
         readonly TextBox _sayAs = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 70 };
         readonly TextBox _town = new TextBox();
         readonly CheckBox _celsius = new CheckBox { Text = "Use &Celsius", AutoSize = true };
+        readonly CheckBox _weatherAuto = new CheckBox { Text = "Add the weather to &every new entry (otherwise, only when you press Alt+N)", AutoSize = true };
         readonly Label _townNow = new Label { AutoSize = false };
         Place _pickedPlace; bool _clearPlace;
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
@@ -79,6 +80,7 @@ namespace Fido
             wx.AddRow("", findTown); findTown.AccessibleName = "Find the town";
             var noWeather = new Button { Text = "&No weather" };
             wx.AddRow("", noWeather); noWeather.AccessibleName = "No weather";
+            wx.AddWide(_weatherAuto);
             wx.AddWide(_celsius);
             var bk = Page("Backups");
             bk.AddWide(_backups);
@@ -102,6 +104,7 @@ namespace Fido
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
             _celsius.Checked = app.Celsius;
+            _weatherAuto.Checked = app.WeatherAuto;
             _townNow.Text = string.IsNullOrEmpty(app.WeatherPlace) ? "Weather is off: no town chosen." : "Weather for: " + app.WeatherPlace + ".";
             _townNow.Width = RowLayout.TextWidth; _townNow.Height = 22;
             findTown.Click += (s, e) => FindTown();
@@ -189,6 +192,7 @@ namespace Fido
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
                 _app.Celsius = _celsius.Checked;
+                _app.WeatherAuto = _weatherAuto.Checked;
                 if (_pickedPlace != null) { _app.WeatherPlace = _pickedPlace.ToString(); _app.WeatherLatitude = _pickedPlace.Latitude; _app.WeatherLongitude = _pickedPlace.Longitude; }
                 else if (_clearPlace) _app.WeatherPlace = null;
                 _app.SoundsOff = !_sounds.Checked;

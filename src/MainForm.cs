@@ -722,6 +722,7 @@ namespace Fido
             lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry");
             lines.Add("  Play the recording: Ctrl+P");
             lines.Add("  Check spelling: F7");
+            lines.Add("  Insert an emoji: Ctrl+J (type a word, Down Arrow to the list, Enter to insert)");
             lines.Add("  Close without saving: Escape (Fido asks first if anything changed)");
             using (var d = new DialogForm("Keyboard shortcuts"))
             {

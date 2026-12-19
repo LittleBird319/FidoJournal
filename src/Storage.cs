@@ -61,6 +61,9 @@ namespace Fido
         [DataMember(Order = 29)] public double WeatherLatitude;
         [DataMember(Order = 30)] public double WeatherLongitude;
         [DataMember(Order = 31)] public bool Celsius;
+        /// <summary>Add the weather to every new entry. Off: only when asked (Alt+N).</summary>
+        [DataMember(Order = 32)] public bool WeatherAuto;
+        [DataMember(Order = 33)] public List<string> RecentEmoji = new List<string>();
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -283,6 +286,7 @@ namespace Fido
                     var s = FromJson<AppSettings>(File.ReadAllText(SettingsFile, Encoding.UTF8));
                     if (s.FillerWords == null) s.FillerWords = new List<string>();
                     if (s.SayAs == null) s.SayAs = new List<string>();
+                    if (s.RecentEmoji == null) s.RecentEmoji = new List<string>();
                     if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
                     if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
                     if (s.NagMinutes <= 0) s.NagMinutes = 5;
