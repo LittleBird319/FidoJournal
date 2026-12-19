@@ -40,6 +40,19 @@ namespace Fido
         [DataMember(Order = 14)] public DateTime LastBackup;
         /// <summary>Don't look for music playing when a new entry opens (looking is on by default).</summary>
         [DataMember(Order = 15)] public bool MusicAutoOff;
+        /// <summary>Delete the recording after the words are saved (recordings are kept by default).</summary>
+        [DataMember(Order = 16)] public bool DiscardRecordings;
+        /// <summary>The speech model: "base.en" (faster) or "small.en" (more accurate).</summary>
+        [DataMember(Order = 17)] public string SpeechModel = "base.en";
+        // Reminders.
+        [DataMember(Order = 18)] public int MorningMinutes = 480;       // 8:00 AM
+        [DataMember(Order = 19)] public int NagMinutes = 5;             // repeat an unanswered reminder this often
+        [DataMember(Order = 20)] public string ReminderSound;           // empty: Fido's choice from Windows' sounds
+        [DataMember(Order = 21)] public bool CloseToTrayOff;            // closing the window keeps Fido running, unless this is set
+        [DataMember(Order = 22)] public bool StartWithWindowsAsked;
+        [DataMember(Order = 23)] public bool TrayOpensWithoutPassword;  // the password is asked again when opened from the tray, unless set
+        [DataMember(Order = 24)] public bool TrayExplained;
+        [DataMember(Order = 25)] public bool EventsFromEntriesOff;
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -111,6 +124,7 @@ namespace Fido
                 if (j.Dictionary == null) j.Dictionary = new List<string>();
                 foreach (var e in j.Entries)
                 {
+                    if (e.Attachments == null) e.Attachments = new List<Attachment>();
                     if (e.Tags == null) e.Tags = new List<string>();
                     if (e.QuoteIds == null) e.QuoteIds = new List<string>();
                     if (string.IsNullOrEmpty(e.Fingerprint)) e.Fingerprint = Fingerprint.Of(e.When, e.Text);
@@ -118,6 +132,18 @@ namespace Fido
                 return j;
             }
             catch (SerializationException) { throw new JournalFileException("The journal file couldn't be read. It may be damaged; a backup can be opened instead."); }
+        }
+
+        /// <summary>Locks any bytes (a recording) the same way as the journal. Without a password, they're returned as they are.</summary>
+        public static byte[] LockBytes(byte[] plain, string password) { return string.IsNullOrEmpty(password) ? plain : Lock(plain, password); }
+
+        public static bool IsLockedBytes(byte[] data) { return data.Length >= LockedMark.Length && data.Take(LockedMark.Length).SequenceEqual(LockedMark); }
+
+        public static byte[] UnlockBytes(byte[] data, string password)
+        {
+            if (!IsLockedBytes(data)) return data;
+            if (string.IsNullOrEmpty(password)) throw new PasswordNeededException();
+            return Unlock(data, password);
         }
 
         public static Journal Load(string file, string password)
@@ -248,6 +274,9 @@ namespace Fido
                 {
                     var s = FromJson<AppSettings>(File.ReadAllText(SettingsFile, Encoding.UTF8));
                     if (s.FillerWords == null) s.FillerWords = new List<string>();
+                    if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
+                    if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
+                    if (s.NagMinutes <= 0) s.NagMinutes = 5;
                     return s;
                 }
             }

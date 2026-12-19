@@ -432,3 +432,4 @@ tests/*.private.cs
 *.fido
 *.docx
 export.txt
+tools/

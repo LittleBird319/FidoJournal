@@ -32,6 +32,8 @@ namespace Fido
         [DataMember(Order = 12)] public string Fingerprint = "";
         [DataMember(Order = 13)] public DateTime Created = DateTime.Now;
         [DataMember(Order = 14)] public DateTime Changed = DateTime.Now;
+        /// <summary>Recordings and audio files kept with the entry.</summary>
+        [DataMember(Order = 15)] public List<Attachment> Attachments = new List<Attachment>();
 
         /// <summary>What the user was doing, said naturally: "Playing Stardew Valley", "Reading Wizard's First Rule".</summary>
         public string DoingText()
@@ -58,6 +60,19 @@ namespace Fido
             if (Doing == "Listening to music" && string.Equals(m, (DoingDetail ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return "";
             return m;
         }
+    }
+
+    [DataContract]
+    public class Attachment
+    {
+        [DataMember(Order = 1)] public string Id = Guid.NewGuid().ToString("N");
+        /// <summary>The file's name in the media folder beside the journal.</summary>
+        [DataMember(Order = 2)] public string File = "";
+        /// <summary>What the user would call it: "Recording" or the original file name.</summary>
+        [DataMember(Order = 3)] public string Name = "";
+        [DataMember(Order = 4)] public DateTime Added = DateTime.Now;
+        /// <summary>Locked with the journal's password.</summary>
+        [DataMember(Order = 5)] public bool Locked;
     }
 
     [DataContract]

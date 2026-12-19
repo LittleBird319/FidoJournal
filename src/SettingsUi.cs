@@ -20,6 +20,13 @@ namespace Fido
         readonly CheckBox _backups = new CheckBox { Text = "Make a &backup automatically each day", AutoSize = true };
         readonly TextBox _backupFolder = new TextBox();
         readonly NumericUpDown _kept = new NumericUpDown { Minimum = 1, Maximum = 500, Width = 80 };
+        readonly CheckBox _keepRecordings = new CheckBox { Text = "&Keep recordings with their entries", AutoSize = true };
+        readonly ComboBox _model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly TextBox _morning = new TextBox(), _nag = new TextBox();
+        readonly CheckBox _startWindows = new CheckBox { Text = "Start Fido when &Windows starts (quietly, in the notification area)", AutoSize = true };
+        readonly CheckBox _toTray = new CheckBox { Text = "Closing the window keeps Fido running in the &notification area for reminders", AutoSize = true };
+        readonly CheckBox _askPassword = new CheckBox { Text = "Ask for the journal's &password when Fido is opened from the notification area", AutoSize = true };
+        readonly CheckBox _events = new CheckBox { Text = "Offer to add &plans I write about to the calendar", AutoSize = true };
         readonly bool _hasPassword;
         /// <summary>null: no change. Empty: remove the password. Otherwise the new password.</summary>
         public string PasswordChange;
@@ -32,8 +39,8 @@ namespace Fido
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
-            ClientSize = new Size(640, 360);
-            _tabs.Bounds = new Rectangle(10, 10, 620, 300);
+            ClientSize = new Size(760, 420);
+            _tabs.Bounds = new Rectangle(10, 10, 740, 360);
             Controls.Add(_tabs);
 
             var general = Page("General");
@@ -44,6 +51,17 @@ namespace Fido
             rec.AddWide(_fillers);
             rec.AddRow("Filler &words, separated by commas:", _fillerWords);
             rec.AddText("Recorded and transcribed entries always open for you to check before they're saved.");
+            rec.AddWide(_keepRecordings);
+            rec.AddRow("Speech &model:", _model);
+            var getModel = new Button { Text = "&Download the model now" };
+            rec.AddRow("", getModel); getModel.AccessibleName = "Download the model now";
+            var remind = Page("Reminders");
+            remind.AddRow("&Morning reminders come at:", _morning);
+            remind.AddRow("Repeat an unanswered reminder every this many minu&tes:", _nag);
+            remind.AddWide(_startWindows);
+            remind.AddWide(_toTray);
+            remind.AddWide(_askPassword);
+            remind.AddWide(_events);
             var bk = Page("Backups");
             bk.AddWide(_backups);
             bk.AddRow("Backup &folder (empty: a Backups folder beside the journal):", _backupFolder);
@@ -58,8 +76,8 @@ namespace Fido
             if (_hasPassword) { pw.AddRow("", removePw); removePw.AccessibleName = "Remove the password"; }
             pw.AddText("If you forget the password, nobody can open the journal, not even Fido. Keep it somewhere safe.");
 
-            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Bounds = new Rectangle(440, 320, 90, 30) };
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(540, 320, 90, 30) };
+            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Bounds = new Rectangle(560, 380, 90, 30) };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(660, 380, 90, 30) };
             Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
 
             _defaultTime.Text = DateText.Time(DateTime.Today + app.DefaultImportTime());
@@ -70,6 +88,21 @@ namespace Fido
             _backups.Checked = !app.BackupsOff;
             _backupFolder.Text = app.BackupFolder ?? "";
             _kept.Value = Math.Max(1, Math.Min(500, app.BackupsKept));
+            _keepRecordings.Checked = !app.DiscardRecordings;
+            foreach (var m in SpeechToText.Models) _model.Items.Add(m.Name + ": " + m.Description + (SpeechToText.HasModel(m.Id) ? " Downloaded." : ""));
+            _model.SelectedIndex = Math.Max(0, Array.FindIndex(SpeechToText.Models, m => m.Id == app.SpeechModel));
+            getModel.Click += (s, e) =>
+            {
+                var id = SpeechToText.Models[Math.Max(0, _model.SelectedIndex)].Id;
+                if (SpeechToText.HasModel(id)) { Speech.Say("That model is already downloaded."); return; }
+                SpeechUi.Download(this, id);
+            };
+            _morning.Text = DateText.Time(DateTime.Today.AddMinutes(app.MorningMinutes));
+            _nag.Text = app.NagMinutes.ToString();
+            _startWindows.Checked = StartWithWindows.IsOn;
+            _toTray.Checked = !app.CloseToTrayOff;
+            _askPassword.Checked = !app.TrayOpensWithoutPassword;
+            _events.Checked = !app.EventsFromEntriesOff;
             _fillers.CheckedChanged += (s, e) => _fillerWords.Enabled = _fillers.Checked;
             _fillerWords.Enabled = _fillers.Checked;
             browse.Click += (s, e) => { using (var d = new FolderBrowserDialog { Description = "Choose a folder for backups, such as an external drive or a synced folder." }) if (d.ShowDialog(this) == DialogResult.OK) _backupFolder.Text = d.SelectedPath; };
@@ -95,7 +128,19 @@ namespace Fido
                 TimeSpan t;
                 if (!DateText.TryTime(_defaultTime.Text, out t)) { _tabs.SelectedIndex = 0; Ui.Problem(this, "Fido couldn't read the time for imported entries. Try something like 12:00 PM."); _defaultTime.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 string folder = _backupFolder.Text.Trim();
-                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 2; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
+                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 3; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
+                TimeSpan morning; int nag;
+                if (!DateText.TryTime(_morning.Text, out morning)) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Fido couldn't read the time for morning reminders. Try something like 8:00 AM."); _morning.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
+                if (!int.TryParse(_nag.Text.Trim(), out nag) || nag < 1 || nag > 120) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Choose a number of minutes from 1 to 120."); _nag.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
+                _app.MorningMinutes = (int)morning.TotalMinutes;
+                _app.NagMinutes = nag;
+                if (_startWindows.Checked != StartWithWindows.IsOn) StartWithWindows.Set(_startWindows.Checked);
+                _app.StartWithWindowsAsked = true;
+                _app.CloseToTrayOff = !_toTray.Checked;
+                _app.TrayOpensWithoutPassword = !_askPassword.Checked;
+                _app.EventsFromEntriesOff = !_events.Checked;
+                _app.DiscardRecordings = !_keepRecordings.Checked;
+                _app.SpeechModel = SpeechToText.Models[Math.Max(0, _model.SelectedIndex)].Id;
                 _app.DefaultImportMinutes = (int)t.TotalMinutes;
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;

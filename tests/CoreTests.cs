@@ -113,6 +113,7 @@ static class CoreTests {
     for (int i = 0; i < 3; i++) { Storage.Backup(app, jf); System.Threading.Thread.Sleep(1100); }
     Check(Directory.GetFiles(app.BackupFolder).Length == 2, "backups keep the newest " + app.BackupsKept);
     fails += SampleFiles.Run();
+    fails += CalendarTests.Run();
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
   }

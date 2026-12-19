@@ -7,6 +7,23 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.4
+- Recording: press Ctrl+R in an entry to start, and Ctrl+R (or Escape) to stop. Windows' listening sounds play
+  at the start and stop. Fido stays silent while you talk. Your words are turned into text on your own
+  computer and put into the entry at the cursor, for you to check before saving. Filler words like um and uh
+  are taken out (Settings can turn that off). Ctrl+R in the main window starts a new entry by voice.
+- Transcribe an audio file: a phone recording or any audio file becomes words the same way.
+- Recordings are kept with the entry (locked with your password, if you have one). Ctrl+P plays them.
+  The first time, Fido downloads its speech model once (you choose faster or more accurate).
+- Spell checker: F7 in an entry. Suggestions are spelled out letter by letter. Add to dictionary keeps names.
+- Calendar (Ctrl+K) and new events (Ctrl+E), with reminders the morning of, the day before, an hour before,
+  15 minutes before, or at the time, and events that repeat.
+- Reminders keep asking until you answer: Done, Snooze, or Skip. They repeat their sound every few minutes.
+- When you save an entry that mentions a plan, like "grooming appointment at 10:00 AM on December 30",
+  Fido asks whether to add it to the calendar.
+- Fido can start with Windows and wait quietly in the notification area, so reminders work after a restart.
+  Closing the window keeps it running there; File, Exit Fido closes it completely.
+
 What's new in 0.3
 - Music is said as "Listening to", like "Playing Package Hero. Listening to Dreams by Fleetwood Mac."
 - View quotes (Ctrl+Shift+Q) shows each quote whole, who said it, where it's from, and the entries it's

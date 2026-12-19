@@ -29,9 +29,19 @@ namespace Fido
         List<Entry> _shown = new List<Entry>();
         public readonly List<Command> Commands = new List<Command>();
 
-        public MainForm(AppSettings app)
+        public readonly Reminders Reminders;
+        readonly NotifyIcon _tray = new NotifyIcon();
+        bool _unlocked, _exiting, _startHidden, _trayMode;
+
+        public MainForm(AppSettings app) : this(app, false) { }
+
+        /// <param name="inTray">Started with Windows: stay in the notification area, keeping reminders, until opened.</param>
+        public MainForm(AppSettings app, bool inTray)
         {
             _app = app;
+            _startHidden = inTray;
+            _trayMode = inTray;
+            Reminders = new Reminders(app, () => Visible ? (Form)this : null);
             Text = "Fido";
             Font = SystemFonts.MessageBoxFont;
             Size = new Size(900, 640);
@@ -49,7 +59,84 @@ namespace Fido
             _list.SelectedIndexChanged += (s, e) => ShowSelected();
             _list.KeyDown += ListKeyDown;
             _list.DoubleClick += (s, e) => EditSelected();
-            Shown += (s, e) => Start();
+            Shown += (s, e) => { if (!_trayMode) Start(); };
+            SetUpTray();
+        }
+
+        // ---- the notification area ----
+
+        void SetUpTray()
+        {
+            try { _tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { _tray.Icon = SystemIcons.Application; }
+            _tray.Text = "Fido";
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Open Fido", null, (s, e) => ShowFromTray());
+            menu.Items.Add("New entry", null, (s, e) => { ShowFromTray(); if (_unlocked) NewEntry(); });
+            menu.Items.Add("Calendar", null, (s, e) => { ShowFromTray(); if (_unlocked) OpenCalendar(); });
+            menu.Items.Add("Exit Fido", null, (s, e) => ExitFully());
+            _tray.ContextMenuStrip = menu;
+            _tray.DoubleClick += (s, e) => ShowFromTray();
+            _tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+            _tray.Visible = true;
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (_startHidden)
+            {
+                _startHidden = false;
+                value = false;
+                if (!IsHandleCreated) CreateHandle();
+                Reminders.Start();
+            }
+            base.SetVisibleCore(value);
+        }
+
+        /// <summary>Shows the window again, asking for the password first if the journal was locked.</summary>
+        public void ShowFromTray()
+        {
+            if (!_unlocked)
+            {
+                Show(); WindowState = FormWindowState.Normal; Activate();
+                if (!Unlock()) { Hide(); return; }
+                AfterUnlock();
+            }
+            else { Show(); WindowState = FormWindowState.Normal; Activate(); _list.Focus(); }
+        }
+
+        void HideToTray()
+        {
+            Hide();
+            if (!_app.TrayExplained)
+            {
+                _app.TrayExplained = true;
+                Storage.SaveAppSettings(_app);
+                const string words = "Fido is still running in the notification area, so it can remind you. To open it, choose Fido there. To close it completely, use File, Exit Fido.";
+                Speech.Say(words);
+                try { _tray.ShowBalloonTip(8000, "Fido", words, ToolTipIcon.Info); } catch { }
+            }
+            // Lock the journal again, so it asks for the password when it's opened.
+            if (_password != null && !_app.TrayOpensWithoutPassword) { _journal = new Journal(); _password = null; _unlocked = false; _shown.Clear(); _list.Items.Clear(); _view.Text = ""; }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!_exiting && e.CloseReason == CloseReason.UserClosing && !_app.CloseToTrayOff && _unlocked)
+            {
+                e.Cancel = true;
+                HideToTray();
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+
+        void ExitFully()
+        {
+            _exiting = true;
+            Audio.StopPlaying();
+            _tray.Visible = false;
+            Close();
+            Application.Exit();
         }
 
         protected override AccessibleObject CreateAccessibilityInstance() { return new QuietWindowAccessible(this); }
@@ -73,13 +160,17 @@ namespace Fido
         {
             Add("&File", "&New entry", Keys.Control | Keys.N, "Ctrl+N", NewEntry);
             Add("&File", "Add a &quote", Keys.Control | Keys.Q, "Ctrl+Q", () => QuotesWindow.NewQuote(this, _journal, Save));
+            Add("&File", "New entry by &voice", Keys.Control | Keys.R, "Ctrl+R", () => NewEntry(true));
+            Add("&File", "&Play this entry's recording", Keys.Control | Keys.P, "Ctrl+P", PlayRecording);
+            Add("&File", "New &event", Keys.Control | Keys.E, "Ctrl+E", NewEvent);
             Add("&File", "&Attach a quote to this entry", Keys.Control | Keys.Shift | Keys.A, "Ctrl+Shift+A", AttachQuote);
             Add("&File", "&Import a diary", Keys.Control | Keys.I, "Ctrl+I", Import);
             Add("&File", "&Back up now", Keys.Control | Keys.B, "Ctrl+B", () => BackUp(true));
             Add("&File", "&Settings", Keys.Control | Keys.Shift | Keys.S, "Ctrl+Shift+S", OpenSettings);
-            Add("&File", "E&xit", Keys.Alt | Keys.F4, "Alt+F4", Close);
+            Add("&File", "E&xit Fido", Keys.None, "", ExitFully);
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
+            Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
             Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
             Add("&Go", "View &quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", ViewQuotes);
             Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", MissingTimes);
@@ -122,19 +213,38 @@ namespace Fido
 
         void Start()
         {
+            if (!Unlock()) { ExitFully(); return; }
+            AfterUnlock();
+            Reminders.Start();
+            if (_app.CheckUpdatesAtStart) UpdateUi.CheckQuietly(this, _app);
+        }
+
+        /// <summary>First run, or opening the journal (with its password). False if the user gave up.</summary>
+        bool Unlock()
+        {
             if (!_app.FirstRunDone || string.IsNullOrEmpty(_app.JournalFile))
             {
-                if (!FirstRun.Run(this, _app, out _password)) { Close(); return; }
+                if (!FirstRun.Run(this, _app, out _password)) return false;
                 Storage.SaveAppSettings(_app);
-                if (File.Exists(_app.JournalFile)) { if (!Open()) { Close(); return; } }
+                if (File.Exists(_app.JournalFile)) { if (!Open()) return false; }
                 else { _journal = new Journal(); Save(); }
             }
-            else if (!Open()) { Close(); return; }
+            else if (!Open()) return false;
+            _unlocked = true;
+            return true;
+        }
+
+        void AfterUnlock()
+        {
             Refill(null);
             BackUpDaily();
-            Speech.Say(_journal.Entries.Count == 0 ? "Fido is ready. Your journal is empty. Press Control N to write your first entry." : "Fido is ready. " + DateText.Count(_journal.Entries.Count, "entry", "entries") + ".", false);
+            var words = _journal.Entries.Count == 0 ? "Fido is ready. Your journal is empty. Press Control N to write your first entry." : "Fido is ready. " + DateText.Count(_journal.Entries.Count, "entry", "entries") + ".";
+            int today = Calendar.Upcoming(Reminders.Data, DateTime.Now).Count(x => x.Value.Date == DateTime.Today);
+            if (today > 0) words += " Today's calendar has " + DateText.Count(today, "event", "events") + ". Control K opens it.";
+            int missing = Media.Missing(_app.JournalFile, _journal).Count;
+            if (missing > 0) words += " " + DateText.Count(missing, "recording is", "recordings are") + " missing from the folder " + Media.Folder(_app.JournalFile) + ".";
+            Speech.Say(words, false);
             _list.Focus();
-            if (_app.CheckUpdatesAtStart) UpdateUi.CheckQuietly(this, _app);
         }
 
         bool Open()
@@ -196,6 +306,9 @@ namespace Fido
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             Storage.SaveAppSettings(_app);
+            Reminders.Stop();
+            _tray.Visible = false;
+            _tray.Dispose();
             base.OnFormClosed(e);
         }
 
@@ -213,6 +326,7 @@ namespace Fido
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
+            if (e.Attachments.Count > 0) parts.Add(DateText.Count(e.Attachments.Count, "recording", "recordings") + ", Control P plays");
             return string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('.', ' ')).Where(p => p.Length > 0)) + ".";
         }
 
@@ -277,10 +391,14 @@ namespace Fido
 
         // ---- commands ----
 
-        void NewEntry()
+        EntryContext Context() { return new EntryContext { App = _app, JournalFile = _app.JournalFile, Password = _password }; }
+
+        void NewEntry() { NewEntry(false); }
+
+        void NewEntry(bool byVoice)
         {
             var e = new Entry { When = DateText.ToMinute(DateTime.Now) };
-            using (var d = new EntryDialog(_journal, e, true, !_app.MusicAutoOff))
+            using (var d = new EntryDialog(_journal, e, true, Context()) { StartRecordingWhenShown = byVoice })
             {
                 var r = d.ShowDialog(this);
                 if (d.JournalListsChanged) Save();
@@ -289,6 +407,7 @@ namespace Fido
                 Save();
                 Refill(e);
                 Speech.Say("Entry saved.");
+                OfferEvents(e);
             }
         }
 
@@ -296,7 +415,7 @@ namespace Fido
         {
             var e = Selected;
             if (e == null) return;
-            using (var d = new EntryDialog(_journal, e, false))
+            using (var d = new EntryDialog(_journal, e, false, Context()))
             {
                 var r = d.ShowDialog(this);
                 if (d.JournalListsChanged) Save();
@@ -304,7 +423,65 @@ namespace Fido
                 Save();
                 Refill(e);
                 Speech.Say("Entry saved.");
+                OfferEvents(e);
             }
+        }
+
+        /// <summary>After an entry is saved: offers any future plans in it for the calendar, one at a time.</summary>
+        void OfferEvents(Entry entry)
+        {
+            if (_app.EventsFromEntriesOff) return;
+            var found = EventFinder.Find(entry.Text, entry.When, DateTime.Now);
+            foreach (var f in found.Take(5))
+            {
+                bool already = Reminders.Data.Events.Any(x => x.EntryId == entry.Id && x.Start.Date == f.Date && string.Equals(x.Title, f.Title, StringComparison.OrdinalIgnoreCase));
+                if (already) continue;
+                string when = f.Time == null ? DateText.Date(f.Date) + " (no time was written; it would be all day)" : DateText.DateAndTime(f.When);
+                int c = Ui.Choose(this, "Possible event", "Fido found something that might be an event:\r\n\r\n" + f.Title + ", " + when + ".\r\n\r\nAdd it to your calendar?", "Add it", "Change it first", "Not an event");
+                if (c != 0 && c != 1) continue;
+                var ev = new CalendarEvent { Title = f.Title, Start = f.When, AllDay = f.Time == null, EntryId = entry.Id,
+                    Reminders = f.Time == null ? new List<string> { RemindWhen.MorningOf } : new List<string> { RemindWhen.MorningOf, RemindWhen.HourBefore } };
+                if (c == 1) using (var d = new EventDialog(ev, _app, true)) if (d.ShowDialog(this) != DialogResult.OK) continue;
+                Reminders.Add(ev, this);
+                Speech.Say("Added to your calendar: " + ev.Title + ", " + ev.WhenText(ev.Start) + ".");
+            }
+        }
+
+        void NewEvent()
+        {
+            var ev = new CalendarEvent { Start = DateTime.Today, Reminders = new List<string> { RemindWhen.MorningOf, RemindWhen.HourBefore } };
+            using (var d = new EventDialog(ev, _app, true))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                Reminders.Add(ev, this);
+                Speech.Say("Event saved: " + ev.Title + ", " + ev.WhenText(ev.Start) + ".");
+            }
+        }
+
+        void OpenCalendar()
+        {
+            using (var w = new CalendarWindow(Reminders, _journal))
+            {
+                w.ShowDialog(this);
+                if (w.GoToEntry != null) { Select(w.GoToEntry); Speech.Say(DateText.DateAndTime(w.GoToEntry.When), false); }
+            }
+        }
+
+        void PlayRecording()
+        {
+            var e = Selected;
+            if (e == null) return;
+            if (Audio.Playing) { Audio.StopPlaying(); Speech.Say("Stopped."); return; }
+            if (e.Attachments.Count == 0) { Speech.Say("This entry has no recording."); return; }
+            var a = e.Attachments[0];
+            if (e.Attachments.Count > 1)
+            {
+                int c = Ui.Choose(this, "Play a recording", "Which one?", e.Attachments.Select(x => x.Name).ToArray());
+                if (c < 0) return;
+                a = e.Attachments[c];
+            }
+            try { bool temp; var file = Media.Playable(_app.JournalFile, _password, a, out temp); Audio.Play(file, temp); }
+            catch (Exception ex) { Ui.Problem(this, "The recording couldn't be played: " + ex.Message); }
         }
 
         void DeleteSelected()
@@ -497,7 +674,10 @@ namespace Fido
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 if (d.PasswordChange != null)
                 {
+                    string old = _password;
                     _password = d.PasswordChange.Length == 0 ? null : d.PasswordChange;
+                    try { Media.Relock(_app.JournalFile, _journal, old, _password); }
+                    catch (Exception ex) { Ui.Problem(this, "Some recordings couldn't be locked with the new password: " + ex.Message); }
                     Save();
                     BackUp(false);
                     Speech.Say(_password == null ? "Your journal no longer has a password." : "Your journal's password is set.");
@@ -522,6 +702,9 @@ namespace Fido
             lines.Add("");
             lines.Add("While writing an entry:");
             lines.Add("  Save: Ctrl+S or Ctrl+Enter");
+            lines.Add("  Start or stop recording: Ctrl+R (Escape also stops)");
+            lines.Add("  Play the recording: Ctrl+P");
+            lines.Add("  Check spelling: F7");
             lines.Add("  Close without saving: Escape (Fido asks first if anything changed)");
             using (var d = new DialogForm("Keyboard shortcuts"))
             {

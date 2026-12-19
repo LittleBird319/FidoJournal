@@ -181,6 +181,7 @@ namespace Fido
         public static void Problem(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         public static bool YesNo(IWin32Window owner, string text, bool defaultYes)
         {
+            if (TestMessages != null) { TestMessages.Add(text); return TestChoices != null && TestChoices.Count > 0 ? TestChoices.Dequeue() == 0 : defaultYes; }
             return MessageBox.Show(owner, text, "Fido", MessageBoxButtons.YesNo, MessageBoxIcon.Question, defaultYes ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 

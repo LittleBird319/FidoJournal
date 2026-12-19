@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Fido
@@ -31,12 +32,22 @@ namespace Fido
         readonly Label _detailLabel;
         readonly string _original;
         public bool JournalListsChanged;
+        readonly EntryContext _ctx;
+        readonly Button _record = new Button { Text = "Re&cord (Ctrl+R)" };
+        readonly Button _transcribeFile = new Button { Text = "Transcri&be an audio file" };
+        readonly Button _spell = new Button { Text = "Chec&k spelling (F7)" };
+        /// <summary>Recordings and audio files added in this window, kept with the entry only if it's saved.</summary>
+        readonly List<KeyValuePair<string, string>> _pending = new List<KeyValuePair<string, string>>();
+        readonly List<string> _temporary = new List<string>();
+        CancellationTokenSource _transcribing;
+        public bool StartRecordingWhenShown;
 
-        public EntryDialog(Journal journal, Entry entry, bool isNew, bool lookForMusic = false) : base(isNew ? "New entry" : "Entry")
+        public EntryDialog(Journal journal, Entry entry, bool isNew, EntryContext ctx = null) : base(isNew ? "New entry" : "Entry")
         {
             _journal = journal;
             _entry = entry;
-            _lookForMusic = isNew && lookForMusic;
+            _ctx = ctx ?? new EntryContext();
+            _lookForMusic = isNew && !_ctx.App.MusicAutoOff;
             AddRow("&Date:", _date);
             AddRow("T&ime:", _time);
             AddRow("&What are you doing?", _doing);
@@ -49,6 +60,9 @@ namespace Fido
             AddRow("", _findMusic); _findMusic.AccessibleName = "Find music playing";
             AddRow("&Tags, separated by commas:", _tags);
             AddRow("&Entry:", _text);
+            AddRow("", _record); _record.AccessibleName = "Record";
+            AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
+            AddRow("", _spell); _spell.AccessibleName = "Check spelling";
             AddButton("Sa&ve", DialogResult.OK);
             AddButton("Cancel", DialogResult.Cancel);
             AcceptButton = null; // Enter makes a new line in the entry; Ctrl+S or Save saves.
@@ -67,9 +81,13 @@ namespace Fido
             _addDoing.Click += (s, e) => AddToList(_doingDetail.Text, _journal.ExtraDoings, Journal.BuiltInDoings, _doing, "What are you doing");
             _addFeeling.Click += (s, e) => AddToList(_otherFeeling.Text, _journal.ExtraFeelings, Journal.BuiltInFeelings, _feeling, "How are you feeling");
             _findMusic.Click += (s, e) => FindMusicNow();
+            _record.Click += (s, e) => ToggleRecording();
+            _transcribeFile.Click += (s, e) => TranscribeFile();
+            _spell.Click += (s, e) => CheckSpelling();
+            FormClosed += (s, e) => { if (Audio.Recording) Audio.CancelRecording(); if (_transcribing != null) _transcribing.Cancel(); foreach (var f in _temporary) { try { System.IO.File.Delete(f); } catch { } } };
             DoingChanged(); FeelingChanged();
             _original = Snapshot();
-            Shown += (s, e) => { if (isNew) _text.Focus(); else _date.Focus(); if (_lookForMusic && _music.Text.Length == 0) LookQuietly(); };
+            Shown += (s, e) => { if (isNew) _text.Focus(); else _date.Focus(); if (_lookForMusic && _music.Text.Length == 0) LookQuietly(); if (StartRecordingWhenShown) BeginInvoke((Action)ToggleRecording); };
         }
 
         void FillDoing(string current)
@@ -178,9 +196,116 @@ namespace Fido
             Speech.Say("Listening to " + found);
         }
 
+        // ---- recording and transcribing ----
+
+        void ToggleRecording()
+        {
+            if (_transcribing != null) { Speech.Say("Fido is still turning the last recording into words."); return; }
+            if (Audio.Recording)
+            {
+                TimeSpan length;
+                string file;
+                try { file = Audio.StopRecording(out length); }
+                catch (Exception ex) { Ui.Problem(this, "The recording couldn't be saved: " + ex.Message); return; }
+                Audio.StopBeep();
+                _record.Text = "Re&cord (Ctrl+R)";
+                if (file == null || length.TotalSeconds < 0.7) { Speech.Say("That recording was too short."); return; }
+                _temporary.Add(file);
+                _pending.Add(new KeyValuePair<string, string>(file, "Recording, " + DateText.DateAndTime(DateTime.Now)));
+                Transcribe(file, length.TotalSeconds > 45);
+                return;
+            }
+            if (!SpeechUi.Ensure(this, _ctx.App)) return;
+            try
+            {
+                Audio.StartBeep();
+                Audio.StartRecording();
+                _record.Text = "Stop re&cording (Ctrl+R)";
+            }
+            catch (Exception ex) { Ui.Problem(this, "Fido couldn't start recording. Is a microphone connected and allowed in Windows' privacy settings? (" + ex.Message + ")"); }
+        }
+
+        void TranscribeFile()
+        {
+            if (_transcribing != null) { Speech.Say("Fido is still turning the last recording into words."); return; }
+            string file;
+            using (var d = new OpenFileDialog { Title = "Choose an audio file to turn into words", Filter = "Audio files|*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac;*.ogg;*.opus;*.mp4|All files|*.*" })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                file = d.FileName;
+            }
+            if (!SpeechUi.Ensure(this, _ctx.App)) return;
+            _pending.Add(new KeyValuePair<string, string>(file, System.IO.Path.GetFileName(file)));
+            Transcribe(file, true);
+        }
+
+        void Transcribe(string file, bool sayProgress)
+        {
+            var cancel = new CancellationTokenSource();
+            _transcribing = cancel;
+            Speech.Say(sayProgress ? "Turning it into words. This may take a few minutes; Fido will say how far along it is." : "Turning it into words.", false);
+            int lastSaid = 0;
+            new Thread(() =>
+            {
+                string words = null; Exception failed = null;
+                try
+                {
+                    words = SpeechToText.Transcribe(file, _ctx.App, p =>
+                    {
+                        if (!sayProgress || p < lastSaid + 25 || p >= 100) return;
+                        lastSaid = p / 25 * 25;
+                        try { BeginInvoke((Action)(() => Speech.Say(lastSaid + " percent.", false))); } catch { }
+                    }, cancel.Token);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { failed = ex; }
+                try { BeginInvoke((Action)(() => Finished(words, failed))); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        void Finished(string words, Exception failed)
+        {
+            _transcribing = null;
+            if (IsDisposed) return;
+            if (failed != null) { SpeechUi.Problem(this, failed); return; }
+            if (string.IsNullOrWhiteSpace(words)) { Speech.Say("Fido didn't hear any words in that recording. It's still kept with the entry."); _text.Focus(); return; }
+            int at = _text.SelectionStart;
+            string before = _text.Text.Substring(0, at);
+            if (before.Length > 0 && !char.IsWhiteSpace(before[before.Length - 1])) words = " " + words;
+            _text.Select(at, 0);
+            _text.SelectedText = words;
+            _text.Focus();
+            Speech.Say("The words are in your entry at the cursor. Check them, then save.");
+        }
+
+        void PlayNewest()
+        {
+            string file = null; bool temp = false;
+            try
+            {
+                if (_pending.Count > 0) file = _pending[_pending.Count - 1].Key;
+                else if (_entry.Attachments.Count > 0) file = Media.Playable(_ctx.JournalFile, _ctx.Password, _entry.Attachments[_entry.Attachments.Count - 1], out temp);
+            }
+            catch (Exception ex) { Ui.Problem(this, ex.Message); return; }
+            if (file == null) { Speech.Say("This entry has no recording."); return; }
+            if (Audio.Playing) { Audio.StopPlaying(); return; }
+            Audio.Play(file, temp);
+        }
+
+        void CheckSpelling()
+        {
+            if (!Spelling.Available) { Ui.Problem(this, "Windows' spell checker isn't available on this computer."); return; }
+            using (var d = new SpellDialog(_text, _journal))
+            {
+                d.ShowDialog(this);
+                if (d.DictionaryChanged) JournalListsChanged = true;
+            }
+            _text.Focus();
+        }
+
         string Snapshot()
         {
-            return string.Join("\u0001", _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _text.Text);
+            return string.Join("\u0001", _pending.Count.ToString(), _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _text.Text);
         }
 
         bool Changed { get { return Snapshot() != _original; } }
@@ -188,12 +313,18 @@ namespace Fido
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.S) || keyData == (Keys.Control | Keys.Enter)) { DialogResult = DialogResult.OK; return true; }
+            if (keyData == (Keys.Control | Keys.R)) { ToggleRecording(); return true; }
+            if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }
+            if (keyData == Keys.F7) { CheckSpelling(); return true; }
+            if (keyData == (Keys.Control | Keys.P)) { PlayNewest(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
         /// <summary>Checks the fields and copies them into the entry. False, with the problem said, when something can't be read.</summary>
         bool Apply()
         {
+            if (Audio.Recording) { Ui.Problem(this, "Fido is still recording. Press Control R to stop first."); return false; }
+            if (_transcribing != null) { Ui.Problem(this, "Fido is still turning your recording into words. Wait a moment, then save."); return false; }
             DateTime day; TimeSpan time;
             if (!DateText.TryDate(_date.Text, DateTime.Today, out day)) { Ui.Problem(this, "Fido couldn't read the date. Try something like " + DateText.Date(DateTime.Today) + ", or 12/19/2026."); _date.Focus(); return false; }
             if (!DateText.TryTime(_time.Text, out time)) { Ui.Problem(this, "Fido couldn't read the time. Try something like 9:30 AM."); _time.Focus(); return false; }
@@ -206,7 +337,7 @@ namespace Fido
                 _text.Focus(); return false;
             }
             _entry.When = DateText.ToMinute(day.Date + time);
-            if (_entry.TimeGuessed && _time.Text != _original.Split('\u0001')[1]) _entry.TimeGuessed = false;
+            if (_entry.TimeGuessed && _time.Text != _original.Split('\u0001')[2]) _entry.TimeGuessed = false;
             _entry.Doing = doing;
             _entry.DoingDetail = DetailQuestion(doing) != null ? _doingDetail.Text.Trim() : "";
             _entry.Feeling = feeling;
@@ -216,6 +347,14 @@ namespace Fido
             _entry.Text = _text.Text.Replace("\r\n", "\n").TrimEnd();
             _entry.Changed = DateTime.Now;
             _entry.Fingerprint = Fingerprint.Of(_entry.When, _entry.Text);
+            foreach (var p in _pending)
+            {
+                bool isRecording = p.Value.StartsWith("Recording");
+                if (isRecording && _ctx.App.DiscardRecordings) continue;
+                try { _entry.Attachments.Add(Media.Add(_ctx.JournalFile, _ctx.Password, p.Key, p.Value)); }
+                catch (Exception ex) { Ui.Problem(this, "The recording couldn't be kept with the entry: " + ex.Message + " Your words are saved."); }
+            }
+            _pending.Clear();
             return true;
         }
 
@@ -233,6 +372,14 @@ namespace Fido
             }
             base.OnFormClosing(e);
         }
+    }
+
+    /// <summary>What the entry window needs to know about where things are kept.</summary>
+    public class EntryContext
+    {
+        public AppSettings App = new AppSettings();
+        public string JournalFile = "";
+        public string Password;
     }
 
     public class QuoteDialog : DialogForm
