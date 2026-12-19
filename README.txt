@@ -7,6 +7,9 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.6
+- After you answer a reminder, the focus goes back where it was: to Fido, or to the program you were using.
+
 What's new in 0.5
 - Fido has its own sounds: a hello when it opens, listening and stopped for recording, saved, words ready,
   added to the calendar, a gentle sound for problems, and a reminder chime. Settings can turn them off.

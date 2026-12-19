@@ -42,6 +42,14 @@ namespace Fido
             _startHidden = inTray;
             _trayMode = inTray;
             Reminders = new Reminders(app, () => Visible ? (Form)this : null);
+            Reminders.AfterReminders = () =>
+            {
+                if (!Visible) return;
+                Ui.ForceForeground(this);
+                var f = ActiveControl ?? _list;
+                if (f is ContainerControl || !f.CanFocus) f = _list;
+                f.Focus();
+            };
             Text = "Fido";
             Font = SystemFonts.MessageBoxFont;
             Size = new Size(900, 640);

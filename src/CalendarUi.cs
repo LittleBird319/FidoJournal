@@ -248,6 +248,8 @@ namespace Fido
         readonly Func<Form> _owner;
         bool _showing;
         public Func<DateTime> Now = () => DateTime.Now;
+        /// <summary>Called after reminders are answered, so the main window can take the focus back.</summary>
+        public Action AfterReminders;
 
         public Reminders(AppSettings app, Func<Form> owner)
         {
@@ -258,6 +260,9 @@ namespace Fido
         }
 
         public void Start() { _timer.Start(); CheckNow(); }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "IsWindow")] static extern bool IsWindowNative(IntPtr hWnd);
+        static bool IsWindow(IntPtr h) { try { return Environment.OSVersion.Platform == PlatformID.Win32NT && IsWindowNative(h); } catch { return false; } }
         public void Stop() { _timer.Stop(); }
 
         public void Save()
@@ -297,6 +302,10 @@ namespace Fido
             var due = Calendar.Due(Data, App, now);
             if (due.Count == 0) return;
             _showing = true;
+            // Where the focus was before the reminder came up: in Fido, or in another program.
+            var before = Ui.Foreground();
+            var owner = _owner();
+            bool wasInFido = owner != null && before == owner.Handle;
             try
             {
                 foreach (var r in due)
@@ -312,7 +321,15 @@ namespace Fido
                     }
                 }
             }
-            finally { _showing = false; }
+            finally
+            {
+                _showing = false;
+                // Put the focus back where it was. Otherwise Windows can leave it nowhere, and the screen reader says
+                // "unavailable" until the user clicks somewhere.
+                owner = _owner();
+                if (owner != null && (wasInFido || before == IntPtr.Zero || !IsWindow(before))) { if (AfterReminders != null) AfterReminders(); }
+                else Ui.RestoreForeground(before);
+            }
         }
     }
 

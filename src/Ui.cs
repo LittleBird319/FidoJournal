@@ -183,6 +183,23 @@ namespace Fido
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
         [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
 
+        public static IntPtr Foreground() { try { return Environment.OSVersion.Platform == PlatformID.Win32NT ? GetForegroundWindow() : IntPtr.Zero; } catch { return IntPtr.Zero; } }
+
+        /// <summary>Gives the focus back to a window that had it before (another program, after a reminder is answered).</summary>
+        public static void RestoreForeground(IntPtr window)
+        {
+            if (window == IntPtr.Zero || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            try
+            {
+                var fg = GetForegroundWindow();
+                uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
+                bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+                try { BringWindowToTop(window); SetForegroundWindow(window); }
+                finally { if (attached) AttachThreadInput(me, fgThread, false); }
+            }
+            catch { }
+        }
+
         /// <summary>
         /// Brings a Fido window to the front with the keyboard focus, even when Windows would rather not (after an
         /// update, or when Fido starts in the background), so the screen reader lands in it.
