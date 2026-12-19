@@ -332,6 +332,7 @@ namespace Fido
             parts.Add(e.DoingText());
             if (!string.IsNullOrEmpty(e.Feeling)) parts.Add("Feeling " + e.Feeling.ToLowerInvariant());
             if (e.MusicText().Length > 0) parts.Add("Listening to " + e.MusicText());
+            if (!string.IsNullOrEmpty(e.Weather)) parts.Add("Weather: " + e.Weather);
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
@@ -345,6 +346,7 @@ namespace Fido
             if (e.DoingText().Length > 0) lines.Add(e.DoingText());
             if (!string.IsNullOrEmpty(e.Feeling)) lines.Add("Feeling " + e.Feeling.ToLowerInvariant());
             if (e.MusicText().Length > 0) lines.Add("Listening to " + e.MusicText());
+            if (!string.IsNullOrEmpty(e.Weather)) lines.Add("Weather: " + e.Weather);
             if (e.Tags.Count > 0) lines.Add("Tags: " + string.Join(", ", e.Tags));
             lines.Add("");
             lines.Add(e.Text ?? "");
@@ -714,6 +716,10 @@ namespace Fido
             lines.Add("While writing an entry:");
             lines.Add("  Save: Ctrl+S or Ctrl+Enter");
             lines.Add("  Start or stop recording: Ctrl+R (Escape also stops)");
+            lines.Add("  Go to a field: Ctrl+1 date, Ctrl+2 time, Ctrl+3 what you're doing, Ctrl+4 how you're feeling,");
+            lines.Add("    Ctrl+5 listening to, Ctrl+6 tags, Ctrl+7 weather, Ctrl+8 the entry itself");
+            lines.Add("  Or Alt with a field's letter: Alt+D date, Alt+I time, Alt+W doing, Alt+F feeling, Alt+U listening to,");
+            lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry");
             lines.Add("  Play the recording: Ctrl+P");
             lines.Add("  Check spelling: F7");
             lines.Add("  Close without saving: Escape (Fido asks first if anything changed)");

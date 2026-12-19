@@ -7,6 +7,14 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.7
+- A new entry opens in the writing field, ready to type.
+- Go straight to any field of an entry: Ctrl+1 date, Ctrl+2 time, Ctrl+3 what you're doing, Ctrl+4 how you're
+  feeling, Ctrl+5 listening to, Ctrl+6 tags, Ctrl+7 weather, Ctrl+8 the entry itself. The Alt letters still work.
+- Weather: choose your town in Settings, Weather, and new entries get the weather, like "34 degrees and light
+  snow, feels like 27 degrees". It comes from Open-Meteo, a free service; only your town's position is sent.
+  "Get the weather now" (Alt+N) in an entry fetches it again.
+
 What's new in 0.6
 - After you answer a reminder, the focus goes back where it was: to Fido, or to the program you were using.
 

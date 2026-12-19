@@ -34,6 +34,8 @@ namespace Fido
         [DataMember(Order = 14)] public DateTime Changed = DateTime.Now;
         /// <summary>Recordings and audio files kept with the entry.</summary>
         [DataMember(Order = 15)] public List<Attachment> Attachments = new List<Attachment>();
+        /// <summary>The weather when the entry was written, like "34 degrees and light snow".</summary>
+        [DataMember(Order = 16)] public string Weather = "";
 
         /// <summary>What the user was doing, said naturally: "Playing Stardew Valley", "Reading Wizard's First Rule".</summary>
         public string DoingText()

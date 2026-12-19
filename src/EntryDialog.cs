@@ -28,13 +28,15 @@ namespace Fido
         readonly Button _addFeeling = new Button { Text = "Add to the li&st" };
         readonly TextBox _music = new TextBox();
         readonly TextBox _tags = new TextBox();
+        readonly TextBox _weather = new TextBox();
+        readonly Button _getWeather = new Button { Text = "Get the weather &now" };
         readonly TextBox _text = new TextBox { Multiline = true, AcceptsReturn = true, AcceptsTab = false, ScrollBars = ScrollBars.Vertical, Size = new Size(TextWidth, 220) };
         readonly Label _detailLabel;
         readonly string _original;
         public bool JournalListsChanged;
         readonly EntryContext _ctx;
         readonly Button _record = new Button { Text = "Re&cord (Ctrl+R)" };
-        readonly Button _transcribeFile = new Button { Text = "Transcri&be an audio file" };
+        readonly Button _transcribeFile = new Button { Text = "Transcribe audio fro&m a file" };
         readonly Button _spell = new Button { Text = "Chec&k spelling (F7)" };
         /// <summary>Recordings and audio files added in this window, kept with the entry only if it's saved.</summary>
         readonly List<KeyValuePair<string, string>> _pending = new List<KeyValuePair<string, string>>();
@@ -59,6 +61,8 @@ namespace Fido
             AddRow("Listening to (m&usic):", _music);
             AddRow("", _findMusic); _findMusic.AccessibleName = "Find music playing";
             AddRow("&Tags, separated by commas:", _tags);
+            AddRow("Weathe&r:", _weather);
+            AddRow("", _getWeather); _getWeather.AccessibleName = "Get the weather";
             AddRow("&Entry:", _text);
             AddRow("", _record); _record.AccessibleName = "Record";
             AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
@@ -75,19 +79,31 @@ namespace Fido
             FillFeeling(entry.Feeling);
             _music.Text = entry.Music;
             _tags.Text = string.Join(", ", entry.Tags);
+            _weather.Text = entry.Weather ?? "";
             _text.Text = (entry.Text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
             _doing.SelectedIndexChanged += (s, e) => DoingChanged();
             _feeling.SelectedIndexChanged += (s, e) => FeelingChanged();
             _addDoing.Click += (s, e) => AddToList(_doingDetail.Text, _journal.ExtraDoings, Journal.BuiltInDoings, _doing, "What are you doing");
             _addFeeling.Click += (s, e) => AddToList(_otherFeeling.Text, _journal.ExtraFeelings, Journal.BuiltInFeelings, _feeling, "How are you feeling");
             _findMusic.Click += (s, e) => FindMusicNow();
+            _getWeather.Click += (s, e) => GetWeatherNow();
             _record.Click += (s, e) => ToggleRecording();
             _transcribeFile.Click += (s, e) => TranscribeFile();
             _spell.Click += (s, e) => CheckSpelling();
             FormClosed += (s, e) => { if (Audio.Recording) Audio.CancelRecording(); if (_transcribing != null) _transcribing.Cancel(); foreach (var f in _temporary) { try { System.IO.File.Delete(f); } catch { } } };
             DoingChanged(); FeelingChanged();
             _original = Snapshot();
-            Shown += (s, e) => { if (isNew) _text.Focus(); else _date.Focus(); if (_lookForMusic && _music.Text.Length == 0) LookQuietly(); if (StartRecordingWhenShown) BeginInvoke((Action)ToggleRecording); };
+            // A new entry starts in the writing field; an existing one at the date. Set before the window appears, and again
+            // once it's shown, because Windows otherwise puts the focus on the first field.
+            ActiveControl = isNew ? (Control)_text : _date;
+            Load += (s, e) => { ActiveControl = isNew ? (Control)_text : _date; };
+            Shown += (s, e) =>
+            {
+                BeginInvoke((Action)(() => { var f = isNew ? (Control)_text : _date; f.Focus(); if (isNew) _text.Select(_text.TextLength, 0); }));
+                if (_lookForMusic && _music.Text.Length == 0) LookQuietly();
+                if (isNew && _weather.Text.Length == 0 && !string.IsNullOrEmpty(_ctx.App.WeatherPlace)) WeatherQuietly();
+                if (StartRecordingWhenShown) BeginInvoke((Action)ToggleRecording);
+            };
         }
 
         void FillDoing(string current)
@@ -122,7 +138,7 @@ namespace Fido
                 case "Playing a game": return "Which &game?";
                 case "Listening to music": return "W&hat are you listening to?";
                 case "Reading a book": return "&Book title and author:";
-                case "Watching TV": return "What are you wat&ching?";
+                case "Watching TV": return "What are &you watching?";
                 case Journal.Other: return "Your &activity:";
                 case NothingChosen: case null: case "": return null;
                 default: return "&Notes about it (optional):";
@@ -182,6 +198,34 @@ namespace Fido
                 }
                 catch { }
             }) { IsBackground = true }.Start();
+        }
+
+        void WeatherQuietly()
+        {
+            var app = _ctx.App;
+            new Thread(() =>
+            {
+                string w = null;
+                try { w = Weather.Now(app.WeatherLatitude, app.WeatherLongitude, app.Celsius); } catch { }
+                if (w == null) return;
+                try { BeginInvoke((Action)(() => { if (!IsDisposed && _weather.Text.Length == 0) _weather.Text = w; })); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        void GetWeatherNow()
+        {
+            var app = _ctx.App;
+            if (string.IsNullOrEmpty(app.WeatherPlace)) { Ui.Problem(this, "Choose your town first, in Settings, on the Weather tab."); return; }
+            Speech.Say("Getting the weather.");
+            string w = null;
+            Cursor.Current = Cursors.WaitCursor;
+            try { w = Weather.Now(app.WeatherLatitude, app.WeatherLongitude, app.Celsius); }
+            catch (Exception ex) { Ui.Problem(this, "Fido couldn't get the weather: " + ex.Message); return; }
+            finally { Cursor.Current = Cursors.Default; }
+            if (w == null) { Speech.Say("The weather wasn't available."); return; }
+            _weather.Text = w;
+            _weather.Focus();
+            Speech.Say(w);
         }
 
         void FindMusicNow()
@@ -306,7 +350,7 @@ namespace Fido
 
         string Snapshot()
         {
-            return string.Join("\u0001", _pending.Count.ToString(), _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _text.Text);
+            return string.Join("\u0001", _pending.Count.ToString(), _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _weather.Text, _text.Text);
         }
 
         bool Changed { get { return Snapshot() != _original; } }
@@ -315,6 +359,10 @@ namespace Fido
         {
             if (keyData == (Keys.Control | Keys.S) || keyData == (Keys.Control | Keys.Enter)) { DialogResult = DialogResult.OK; return true; }
             if (keyData == (Keys.Control | Keys.R)) { ToggleRecording(); return true; }
+            // Ctrl+1 to Ctrl+8 go straight to a field.
+            var fields = new Control[] { _date, _time, _doing, _feeling, _music, _tags, _weather, _text };
+            for (int i = 0; i < fields.Length; i++)
+                if (keyData == (Keys.Control | (Keys.D1 + i)) || keyData == (Keys.Control | (Keys.NumPad1 + i))) { fields[i].Focus(); return true; }
             if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }
             if (keyData == Keys.F7) { CheckSpelling(); return true; }
             if (keyData == (Keys.Control | Keys.P)) { PlayNewest(); return true; }
@@ -343,6 +391,7 @@ namespace Fido
             _entry.DoingDetail = DetailQuestion(doing) != null ? _doingDetail.Text.Trim() : "";
             _entry.Feeling = feeling;
             _entry.Music = _music.Text.Trim();
+            _entry.Weather = _weather.Text.Trim();
             if (_entry.Music.Length == 0 && doing == "Listening to music") _entry.Music = _entry.DoingDetail;
             _entry.Tags = _tags.Text.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             _entry.Text = _text.Text.Replace("\r\n", "\n").TrimEnd();

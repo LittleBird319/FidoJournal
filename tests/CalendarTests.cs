@@ -80,6 +80,14 @@ static class CalendarTests {
       File.Delete(cf);
     }
     catch (Exception ex) { Console.WriteLine("(calendar file test skipped here: " + ex.GetType().Name + ")"); }
+    // Weather.
+    string wj = "{\"latitude\":43.4,\"current_units\":{\"temperature_2m\":\"°F\"},\"current\":{\"time\":\"2026-12-19T13:15\",\"interval\":900,\"temperature_2m\":34.4,\"apparent_temperature\":27.1,\"weather_code\":71,\"wind_speed_10m\":8.2,\"relative_humidity_2m\":80}}";
+    Check(Weather.Describe(wj, false) == "34 degrees and light snow, feels like 27 degrees", "weather said simply: " + Weather.Describe(wj, false));
+    string wj2 = "{\"current\":{\"temperature_2m\":1.2,\"apparent_temperature\":0.5,\"weather_code\":3,\"wind_speed_10m\":22}}";
+    Check(Weather.Describe(wj2, true) == "1 degree Celsius and cloudy, windy (22 kilometers an hour)", "one degree, not one degrees: " + Weather.Describe(wj2, true));
+    var places = Weather.ParsePlaces("{\"results\":[{\"id\":1,\"name\":\"Springfield\",\"latitude\":39.8,\"longitude\":-89.6,\"country\":\"United States\",\"admin1\":\"Illinois\"},{\"id\":2,\"name\":\"Springfield\",\"latitude\":37.2,\"longitude\":-93.3,\"country\":\"United States\",\"admin1\":\"Missouri\"}],\"generationtime_ms\":0.5}");
+    Check(places.Count == 2 && places[1].ToString() == "Springfield, Missouri, United States" && places[0].Latitude == 39.8, "towns found");
+    Check(Weather.ParsePlaces("{\"generationtime_ms\":0.3}").Count == 0, "no towns found");
     // Speech engine text tidying.
     Check(SpeechToText.Tidy(" Hello there.\n [BLANK_AUDIO]\n How are you?\n") == "Hello there. How are you?", "speech lines joined, noise markers dropped");
     // Recordings locked with the journal's password.

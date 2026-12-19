@@ -56,6 +56,11 @@ namespace Fido
         [DataMember(Order = 26)] public bool SoundsOff;
         /// <summary>How Fido should say some words, like "Shivawn" for the name Siobhan: "written=spoken".</summary>
         [DataMember(Order = 27)] public List<string> SayAs = new List<string>();
+        /// <summary>The town for the weather. Empty: no weather.</summary>
+        [DataMember(Order = 28)] public string WeatherPlace;
+        [DataMember(Order = 29)] public double WeatherLatitude;
+        [DataMember(Order = 30)] public double WeatherLongitude;
+        [DataMember(Order = 31)] public bool Celsius;
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }

@@ -3,6 +3,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -16,6 +17,10 @@ namespace Fido
         readonly CheckBox _music = new CheckBox { Text = "&Look for music playing when I start a new entry", AutoSize = true };
         readonly CheckBox _sounds = new CheckBox { Text = "Play Fido's &sounds", AutoSize = true };
         readonly TextBox _sayAs = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 70 };
+        readonly TextBox _town = new TextBox();
+        readonly CheckBox _celsius = new CheckBox { Text = "Use &Celsius", AutoSize = true };
+        readonly Label _townNow = new Label { AutoSize = false };
+        Place _pickedPlace; bool _clearPlace;
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
         readonly TextBox _fillerWords = new TextBox();
@@ -66,6 +71,15 @@ namespace Fido
             remind.AddWide(_toTray);
             remind.AddWide(_askPassword);
             remind.AddWide(_events);
+            var wx = Page("Weather");
+            wx.AddText("Fido can add the weather to new entries. It asks a free weather service (Open-Meteo) for your town's weather; only your town's position is sent, never anything from your journal.");
+            wx.AddWide(_townNow);
+            wx.AddRow("&Town (and state, if you like):", _town);
+            var findTown = new Button { Text = "&Find the town" };
+            wx.AddRow("", findTown); findTown.AccessibleName = "Find the town";
+            var noWeather = new Button { Text = "&No weather" };
+            wx.AddRow("", noWeather); noWeather.AccessibleName = "No weather";
+            wx.AddWide(_celsius);
             var bk = Page("Backups");
             bk.AddWide(_backups);
             bk.AddRow("Backup &folder (empty: a Backups folder beside the journal):", _backupFolder);
@@ -87,6 +101,11 @@ namespace Fido
             _defaultTime.Text = DateText.Time(DateTime.Today + app.DefaultImportTime());
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
+            _celsius.Checked = app.Celsius;
+            _townNow.Text = string.IsNullOrEmpty(app.WeatherPlace) ? "Weather is off: no town chosen." : "Weather for: " + app.WeatherPlace + ".";
+            _townNow.Width = RowLayout.TextWidth; _townNow.Height = 22;
+            findTown.Click += (s, e) => FindTown();
+            noWeather.Click += (s, e) => { _pickedPlace = null; _clearPlace = true; _townNow.Text = "Weather is off: no town chosen."; Speech.Say("Weather will be off when you choose OK."); };
             _sounds.Checked = !app.SoundsOff;
             _sayAs.Text = string.Join("\r\n", app.SayAs.Select(x => x.Replace("=", " = ")));
             _fillers.Checked = !app.KeepFillers;
@@ -116,6 +135,25 @@ namespace Fido
             removePw.Click += (s, e) => { if (Ui.YesNo(this, "Remove the password? Your journal will be saved without a lock, and anyone who can open your files could read it.", false)) { PasswordChange = ""; Speech.Say("The password will be removed when you choose OK."); } };
         }
 
+        void FindTown()
+        {
+            List<Place> places;
+            Cursor.Current = Cursors.WaitCursor;
+            try { places = Weather.FindPlaces(_town.Text); }
+            catch (Exception ex) { Ui.Problem(this, "Fido couldn't look up the town: " + ex.Message); return; }
+            finally { Cursor.Current = Cursors.Default; }
+            if (places.Count == 0) { Ui.Problem(this, "No town by that name was found. Try just the town's name."); _town.Focus(); return; }
+            int c = 0;
+            if (places.Count > 1)
+            {
+                c = Ui.Choose(this, "Which town?", "Choose your town:", places.Take(8).Select(p => p.ToString()).ToArray());
+                if (c < 0) return;
+            }
+            _pickedPlace = places[c]; _clearPlace = false;
+            _townNow.Text = "Weather for: " + _pickedPlace + ".";
+            Speech.Say("Weather for " + _pickedPlace + ". Choose OK to keep it.");
+        }
+
         RowLayout Page(string title)
         {
             var page = new TabPage(title) { UseVisualStyleBackColor = true };
@@ -134,7 +172,7 @@ namespace Fido
                 TimeSpan t;
                 if (!DateText.TryTime(_defaultTime.Text, out t)) { _tabs.SelectedIndex = 0; Ui.Problem(this, "Fido couldn't read the time for imported entries. Try something like 12:00 PM."); _defaultTime.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 string folder = _backupFolder.Text.Trim();
-                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 3; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
+                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 4; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
                 TimeSpan morning; int nag;
                 if (!DateText.TryTime(_morning.Text, out morning)) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Fido couldn't read the time for morning reminders. Try something like 8:00 AM."); _morning.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 if (!int.TryParse(_nag.Text.Trim(), out nag) || nag < 1 || nag > 120) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Choose a number of minutes from 1 to 120."); _nag.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
@@ -150,6 +188,9 @@ namespace Fido
                 _app.DefaultImportMinutes = (int)t.TotalMinutes;
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
+                _app.Celsius = _celsius.Checked;
+                if (_pickedPlace != null) { _app.WeatherPlace = _pickedPlace.ToString(); _app.WeatherLatitude = _pickedPlace.Latitude; _app.WeatherLongitude = _pickedPlace.Longitude; }
+                else if (_clearPlace) _app.WeatherPlace = null;
                 _app.SoundsOff = !_sounds.Checked;
                 Sounds.Off = _app.SoundsOff;
                 _app.SayAs = _sayAs.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("=")).Select(l => { int i = l.IndexOf('='); return l.Substring(0, i).Trim() + "=" + l.Substring(i + 1).Trim(); }).ToList();
