@@ -7,6 +7,15 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.3
+- Music is said as "Listening to", like "Playing Package Hero. Listening to Dreams by Fleetwood Mac."
+- View quotes (Ctrl+Shift+Q) shows each quote whole, who said it, where it's from, and the entries it's
+  attached to, with Go to its entry.
+- Fixed: after pressing Escape on a changed entry, choosing Save now really saves it.
+- Saving a journal with a password is much faster.
+- Saving works in synced folders and drives that don't allow Windows' quick file swap.
+- Find words is faster while you type.
+
 What's new in 0.2
 - The list of entries reads each entry in full, with nothing cut off.
 - "Playing Stardew Valley" instead of "Playing a game: Stardew Valley" (the same for reading, watching and listening).

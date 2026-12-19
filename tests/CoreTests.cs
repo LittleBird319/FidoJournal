@@ -96,7 +96,17 @@ static class CoreTests {
     Check(Storage.Load(tmp, "dog biscuit").Entries.Count == j.Entries.Count, "right password opens it");
     var bytes = File.ReadAllBytes(tmp); bytes[bytes.Length/2] ^= 1; File.WriteAllBytes(tmp, bytes);
     try { Storage.Load(tmp, "dog biscuit"); Check(false, "damaged file noticed"); } catch (WrongPasswordException) { Check(true, "damaged file noticed, never read wrongly"); }
+    // Saving again with the same password is quick (keys kept), and still opens; a new password still works.
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    for (int i = 0; i < 5; i++) Storage.Save(j, tmp, "dog biscuit");
+    Check(sw.ElapsedMilliseconds < 3000 && Storage.Load(tmp, "dog biscuit").Entries.Count == j.Entries.Count, "five locked saves in " + sw.ElapsedMilliseconds + " ms, and it opens");
+    var f1 = File.ReadAllBytes(tmp); Storage.Save(j, tmp, "dog biscuit"); var f2 = File.ReadAllBytes(tmp);
+    Check(!f1.SequenceEqual(f2), "every save is locked differently (fresh IV)");
+    Storage.Save(j, tmp, "new bone");
+    Check(Storage.Load(tmp, "new bone").Entries.Count == j.Entries.Count, "changed password opens");
+    try { Storage.Load(tmp, "dog biscuit"); Check(false, "old password no longer opens"); } catch (WrongPasswordException) { Check(true, "old password no longer opens"); }
     File.Delete(tmp);
+    Check(!File.Exists(tmp + ".saving") && !File.Exists(tmp + ".old"), "no leftover temporary files");
     // Backups keep the newest few.
     var app = new AppSettings { BackupFolder = Path.Combine(Path.GetTempPath(), "fido-bk-" + Guid.NewGuid().ToString("N")), BackupsKept = 2 };
     string jf = Path.Combine(Path.GetTempPath(), "Bk Test.fido"); Storage.Save(j, jf, null);

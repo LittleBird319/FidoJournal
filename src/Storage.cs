@@ -132,25 +132,51 @@ namespace Fido
             var data = Encode(j, password);
             string temp = file + ".saving";
             File.WriteAllBytes(temp, data);
-            if (File.Exists(file)) File.Replace(temp, file, null);
-            else File.Move(temp, file);
+            SwapIn(temp, file);
+        }
+
+        // Making the keys from the password is slow on purpose (it makes guessing passwords slow), so the keys are
+        // kept for this session and the same salt is reused while the password stays the same. Every save still
+        // gets a fresh random IV.
+        static string _cachedPassword; static byte[] _cachedSalt, _cachedAes, _cachedMac;
+
+        /// <summary>Puts the newly written file in place of the old one. Some drives and synced folders refuse
+        /// File.Replace, so then the old file is kept aside until the new one is in place.</summary>
+        static void SwapIn(string temp, string file)
+        {
+            if (!File.Exists(file)) { File.Move(temp, file); return; }
+            try { File.Replace(temp, file, null); }
+            catch (Exception ex) when (ex is IOException || ex is PlatformNotSupportedException || ex is UnauthorizedAccessException)
+            {
+                string old = file + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(file, old);
+                File.Move(temp, file);
+                File.Delete(old);
+            }
         }
 
         static void Keys(string password, byte[] salt, out byte[] aesKey, out byte[] macKey)
         {
+            if (_cachedPassword == password && _cachedSalt != null && _cachedSalt.SequenceEqual(salt)) { aesKey = _cachedAes; macKey = _cachedMac; return; }
             using (var kdf = new Rfc2898DeriveBytes(password, salt, Iterations, HashAlgorithmName.SHA256))
             {
                 var both = kdf.GetBytes(64);
                 aesKey = both.Take(32).ToArray();
                 macKey = both.Skip(32).ToArray();
             }
+            _cachedPassword = password; _cachedSalt = (byte[])salt.Clone(); _cachedAes = aesKey; _cachedMac = macKey;
         }
 
         // Layout: FIDOLOCK1 | salt (16) | iv (16) | cipher text | HMAC (32) over everything before it.
         static byte[] Lock(byte[] plain, string password)
         {
             var salt = new byte[16]; var iv = new byte[16];
-            using (var rng = RandomNumberGenerator.Create()) { rng.GetBytes(salt); rng.GetBytes(iv); }
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                if (_cachedPassword == password && _cachedSalt != null) salt = (byte[])_cachedSalt.Clone(); else rng.GetBytes(salt);
+                rng.GetBytes(iv);
+            }
             byte[] key, mac;
             Keys(password, salt, out key, out mac);
             byte[] cipher;
@@ -235,7 +261,7 @@ namespace Fido
             {
                 string temp = SettingsFile + ".saving";
                 File.WriteAllText(temp, ToJson(s), Encoding.UTF8);
-                if (File.Exists(SettingsFile)) File.Replace(temp, SettingsFile, null); else File.Move(temp, SettingsFile);
+                SwapIn(temp, SettingsFile);
             }
             catch { }
         }

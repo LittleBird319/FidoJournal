@@ -81,7 +81,7 @@ namespace Fido
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
-            Add("&Go", "&Quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", () => { using (var w = new QuotesWindow(_journal, Save)) w.ShowDialog(this); });
+            Add("&Go", "View &quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", ViewQuotes);
             Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", MissingTimes);
             Add("&Go", "&Newest entry", Keys.Control | Keys.Home, "Ctrl+Home", () => Select(0));
             Add("&Go", "&Oldest entry", Keys.Control | Keys.End, "Ctrl+End", () => Select(_shown.Count - 1));
@@ -209,7 +209,7 @@ namespace Fido
             var parts = new List<string> { DateText.DateAndTime(e.When) + (e.TimeGuessed ? " (time missing)" : "") };
             parts.Add(e.DoingText());
             if (!string.IsNullOrEmpty(e.Feeling)) parts.Add("Feeling " + e.Feeling.ToLowerInvariant());
-            if (e.MusicText().Length > 0) parts.Add("Music: " + e.MusicText());
+            if (e.MusicText().Length > 0) parts.Add("Listening to " + e.MusicText());
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
@@ -221,7 +221,7 @@ namespace Fido
             var lines = new List<string> { DateText.DateAndTime(e.When) + (e.TimeGuessed ? " (no time was written; this is a placeholder)" : "") };
             if (e.DoingText().Length > 0) lines.Add(e.DoingText());
             if (!string.IsNullOrEmpty(e.Feeling)) lines.Add("Feeling " + e.Feeling.ToLowerInvariant());
-            if (e.MusicText().Length > 0) lines.Add("Music: " + e.MusicText());
+            if (e.MusicText().Length > 0) lines.Add("Listening to " + e.MusicText());
             if (e.Tags.Count > 0) lines.Add("Tags: " + string.Join(", ", e.Tags));
             lines.Add("");
             lines.Add(e.Text ?? "");
@@ -356,7 +356,8 @@ namespace Fido
                 case DateText.Partial.Month:
                     var latest = _shown.FirstOrDefault(x => x.When.Month == m);
                     if (latest == null) { Speech.Say("No entries in " + new DateTime(2000, m, 1).ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + " in any year."); return; }
-                    GoToRange(new DateTime(latest.When.Year, m, 1), new DateTime(latest.When.Year, m, 1).AddMonths(1), DateText.MonthYear(latest.When) + ", the most recent one. Type a year too for another");
+                    GoToRange(new DateTime(latest.When.Year, m, 1), new DateTime(latest.When.Year, m, 1).AddMonths(1), DateText.MonthYear(latest.When));
+                    Speech.Say("That's the most recent " + new DateTime(2000, m, 1).ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US")) + ". Type a year too for another.", false);
                     return;
                 case DateText.Partial.Year:
                     GoToRange(new DateTime(y, 1, 1), new DateTime(y + 1, 1, 1), y.ToString());
@@ -395,6 +396,16 @@ namespace Fido
             var nearest = _shown.OrderBy(x => Math.Abs((x.When.Date - day.Date).TotalDays)).First();
             Select(nearest);
             Speech.Say("No entries on " + DateText.Date(day) + ". The nearest is " + DateText.Date(nearest.When) + ".", false);
+        }
+
+        void ViewQuotes()
+        {
+            using (var w = new QuotesWindow(_journal, Save))
+            {
+                w.ShowDialog(this);
+                Refill(Selected);
+                if (w.GoToEntry != null) { var e = _shown.FirstOrDefault(x => x.Id == w.GoToEntry.Id); if (e != null) { Select(e); Speech.Say(DateText.DateAndTime(e.When), false); } }
+            }
         }
 
         void AttachQuote()
@@ -584,39 +595,60 @@ namespace Fido
             _results.SelectedIndex = 0;
         }
 
-        public static List<Entry> Matches(Journal j, string words)
+        readonly Dictionary<Entry, string> _cache = new Dictionary<Entry, string>();
+
+        static string Searchable(Journal j, Entry e)
+        {
+            return Fingerprint.Normal(e.Text + " " + e.Feeling + " " + e.DoingText() + " " + e.Doing + " " + e.Music + " " + string.Join(" ", e.Tags)
+                + " " + string.Join(" ", e.QuoteIds.Select(id => j.FindQuote(id)).Where(q => q != null).Select(q => q.Text + " " + q.Author)));
+        }
+
+        /// <summary>Entries holding every word typed (in any order), newest first. The cache speeds up searching as you type.</summary>
+        public static List<Entry> Matches(Journal j, string words, Dictionary<Entry, string> cache = null)
         {
             var terms = Fingerprint.Normal(words).Split(' ').Where(t => t.Length > 0).ToList();
             if (terms.Count == 0) return new List<Entry>();
-            Func<Entry, string> all = e => Fingerprint.Normal(e.Text + " " + e.Feeling + " " + e.Doing + " " + e.DoingDetail + " " + e.Music + " " + string.Join(" ", e.Tags)
-                + " " + string.Join(" ", e.QuoteIds.Select(id => j.FindQuote(id)).Where(q => q != null).Select(q => q.Text + " " + q.Author)));
-            return j.Newest().Where(e => { var s = all(e); return terms.All(s.Contains); }).ToList();
+            return j.Newest().Where(e =>
+            {
+                string s;
+                if (cache == null || !cache.TryGetValue(e, out s)) { s = Searchable(j, e); if (cache != null) cache[e] = s; }
+                return terms.All(s.Contains);
+            }).ToList();
         }
 
         void Search(bool speak = true)
         {
-            Show(Matches(_j, _words.Text));
+            Show(Matches(_j, _words.Text, _cache));
             if (speak) { Speech.Say(_hits.Count == 0 ? "No entries found." : DateText.Count(_hits.Count, "entry", "entries") + " found.", false); if (_hits.Count > 0) _results.Focus(); }
         }
     }
 
+    /// <summary>Every quote, newest first, with the whole quote and the entries it's attached to.</summary>
     public class QuotesWindow : DialogForm
     {
         readonly Journal _j; readonly Action _save;
-        readonly ListBox _list = new ListBox { Size = new Size(TextWidth + 120, 300), IntegralHeight = false };
+        readonly ListBox _list = new ListBox { Size = new Size(TextWidth + 120, 220), IntegralHeight = false };
+        readonly TextBox _view = Reading("", 120);
+        readonly Button _goTo;
         List<Quote> _shown;
+        /// <summary>The entry the user chose to go to, if any.</summary>
+        public Entry GoToEntry;
 
         public QuotesWindow(Journal j, Action save) : base("Quotes")
         {
             _j = j; _save = save;
+            _view.Width = TextWidth + 120;
             AddRow("&Quotes:", _list);
+            AddRow("&The whole quote:", _view);
             var add = AddButton("&New quote", DialogResult.None); var edit = AddButton("&Edit", DialogResult.None); var del = AddButton("&Delete", DialogResult.None);
+            _goTo = AddButton("&Go to its entry", DialogResult.None);
             AddButton("Close", DialogResult.Cancel);
             add.Click += (s, e) => { var q = NewQuote(this, _j, _save); if (q != null) Fill(q); };
-            edit.Click += (s, e) => Edit(); del.Click += (s, e) => Delete();
+            edit.Click += (s, e) => Edit(); del.Click += (s, e) => Delete(); _goTo.Click += (s, e) => GoTo();
             _list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Edit(); e.Handled = e.SuppressKeyPress = true; } else if (e.KeyCode == Keys.Delete) { Delete(); e.Handled = true; } };
+            _list.SelectedIndexChanged += (s, e) => ShowSelected();
             Fill(null);
-            Shown += (s, e) => _list.Focus();
+            Shown += (s, e) => { _list.Focus(); Speech.Say(_shown.Count == 0 ? "No quotes yet. Choose New quote to add one." : DateText.Count(_shown.Count, "quote", "quotes") + ".", false); };
         }
 
         public static Quote NewQuote(IWin32Window owner, Journal j, Action save)
@@ -631,16 +663,49 @@ namespace Fido
             }
         }
 
+        List<Entry> UsedBy(Quote q) { return _j.Entries.Where(e => e.QuoteIds.Contains(q.Id)).OrderBy(e => e.When).ToList(); }
+
+        /// <summary>A quote's line in the list: the quote, who said it, where it's from, when added, and how many entries it's on.</summary>
+        public static string ListLine(Quote q, int used)
+        {
+            return QuoteDialog.Line(q) + ". Added " + DateText.Date(q.Added) + "." + (used > 0 ? " On " + DateText.Count(used, "entry", "entries") + "." : "");
+        }
+
         void Fill(Quote select)
         {
             _shown = _j.Quotes.OrderByDescending(q => q.Added).ToList();
             _list.Items.Clear();
-            foreach (var q in _shown) _list.Items.Add(QuoteDialog.Line(q) + ". Added " + DateText.Date(q.Added) + ".");
+            foreach (var q in _shown) _list.Items.Add(ListLine(q, UsedBy(q).Count));
             if (_shown.Count == 0) _list.Items.Add("No quotes yet");
             _list.SelectedIndex = select == null ? 0 : Math.Max(0, _shown.IndexOf(select));
+            ShowSelected();
         }
 
-        Quote Sel { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i] : null; } }
+        void ShowSelected()
+        {
+            var q = Sel;
+            if (q == null) { _view.Text = ""; _goTo.Enabled = false; return; }
+            var used = UsedBy(q);
+            var lines = new List<string> { "\u201c" + q.Text + "\u201d" };
+            if (!string.IsNullOrWhiteSpace(q.Author)) lines.Add("Who said it: " + q.Author);
+            if (!string.IsNullOrWhiteSpace(q.Source)) lines.Add("Where it's from: " + q.Source);
+            lines.Add("Added " + DateText.Date(q.Added) + ".");
+            if (used.Count > 0) lines.Add("Attached to the " + (used.Count == 1 ? "entry" : "entries") + " from " + string.Join("; ", used.Select(e => DateText.DateAndTime(e.When))) + ".");
+            _view.Text = string.Join("\r\n", lines);
+            _goTo.Enabled = used.Count > 0;
+        }
+
+        Quote Sel { get { int i = _list.SelectedIndex; return _shown != null && i >= 0 && i < _shown.Count ? _shown[i] : null; } }
+
+        void GoTo()
+        {
+            var q = Sel; if (q == null) return;
+            var used = UsedBy(q);
+            if (used.Count == 0) { Speech.Say("This quote isn't attached to an entry."); return; }
+            if (used.Count == 1) { GoToEntry = used[0]; DialogResult = DialogResult.Cancel; return; }
+            using (var w = new FindWindow(_j, used, "Entries with this quote"))
+                if (w.ShowDialog(this) == DialogResult.OK && w.Chosen != null) { GoToEntry = w.Chosen; DialogResult = DialogResult.Cancel; }
+        }
 
         void Edit()
         {
@@ -651,8 +716,8 @@ namespace Fido
         void Delete()
         {
             var q = Sel; if (q == null) return;
-            int used = _j.Entries.Count(e => e.QuoteIds.Contains(q.Id));
-            if (!Ui.YesNo(this, "Delete this quote?" + (used > 0 ? " It's attached to " + DateText.Count(used, "entry", "entries") + "; it will be taken off them. The entries stay." : ""), false)) return;
+            int used = UsedBy(q).Count;
+            if (!Ui.YesNo(this, "Delete this quote?" + (used > 0 ? " It's attached to " + DateText.Count(used, "entry", "entries") + "; it will be taken off " + (used == 1 ? "it" : "them") + ". The " + (used == 1 ? "entry stays" : "entries stay") + "." : ""), false)) return;
             foreach (var e in _j.Entries) e.QuoteIds.Remove(q.Id);
             _j.Quotes.Remove(q); _save(); Fill(null); Speech.Say("Quote deleted.");
         }

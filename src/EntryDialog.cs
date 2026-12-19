@@ -45,7 +45,7 @@ namespace Fido
             AddRow("How are you &feeling?", _feeling);
             AddRow("&Other feeling:", _otherFeeling);
             AddRow("", _addFeeling); _addFeeling.AccessibleName = "Add to the list";
-            AddRow("M&usic:", _music);
+            AddRow("Listening to (m&usic):", _music);
             AddRow("", _findMusic); _findMusic.AccessibleName = "Find music playing";
             AddRow("&Tags, separated by commas:", _tags);
             AddRow("&Entry:", _text);
@@ -159,7 +159,7 @@ namespace Fido
                     {
                         if (IsDisposed || _music.Text.Length > 0) return;
                         _music.Text = found;
-                        Speech.Say("Music: " + found, false);
+                        Speech.Say("Listening to " + found, false);
                     }));
                 }
                 catch { }
@@ -172,10 +172,10 @@ namespace Fido
             string found;
             Cursor.Current = Cursors.WaitCursor;
             try { found = MusicFinder.Find(); } finally { Cursor.Current = Cursors.Default; }
-            if (found == null) { Speech.Say("Fido didn't find any music playing. You can type it in the Music field."); _music.Focus(); return; }
+            if (found == null) { Speech.Say("Fido didn't find any music playing. You can type it in the Listening to field."); _music.Focus(); return; }
             _music.Text = found;
             _music.Focus();
-            Speech.Say("Music: " + found);
+            Speech.Say("Listening to " + found);
         }
 
         string Snapshot()
@@ -191,38 +191,45 @@ namespace Fido
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        /// <summary>Checks the fields and copies them into the entry. False, with the problem said, when something can't be read.</summary>
+        bool Apply()
+        {
+            DateTime day; TimeSpan time;
+            if (!DateText.TryDate(_date.Text, DateTime.Today, out day)) { Ui.Problem(this, "Fido couldn't read the date. Try something like " + DateText.Date(DateTime.Today) + ", or 12/19/2026."); _date.Focus(); return false; }
+            if (!DateText.TryTime(_time.Text, out time)) { Ui.Problem(this, "Fido couldn't read the time. Try something like 9:30 AM."); _time.Focus(); return false; }
+            string doing = _doing.SelectedIndex <= 0 ? "" : (string)_doing.SelectedItem;
+            string feeling = _feeling.SelectedIndex <= 0 ? "" : (string)_feeling.SelectedItem;
+            if (feeling == Journal.Other) feeling = _otherFeeling.Text.Trim();
+            if (_text.Text.Trim().Length == 0 && doing.Length == 0 && feeling.Length == 0 && _entry.QuoteIds.Count == 0)
+            {
+                Ui.Problem(this, "This entry is empty. Write something, or choose Cancel.");
+                _text.Focus(); return false;
+            }
+            _entry.When = DateText.ToMinute(day.Date + time);
+            if (_entry.TimeGuessed && _time.Text != _original.Split('\u0001')[1]) _entry.TimeGuessed = false;
+            _entry.Doing = doing;
+            _entry.DoingDetail = DetailQuestion(doing) != null ? _doingDetail.Text.Trim() : "";
+            _entry.Feeling = feeling;
+            _entry.Music = _music.Text.Trim();
+            if (_entry.Music.Length == 0 && doing == "Listening to music") _entry.Music = _entry.DoingDetail;
+            _entry.Tags = _tags.Text.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _entry.Text = _text.Text.Replace("\r\n", "\n").TrimEnd();
+            _entry.Changed = DateTime.Now;
+            _entry.Fingerprint = Fingerprint.Of(_entry.When, _entry.Text);
+            return true;
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (DialogResult == DialogResult.OK)
             {
-                DateTime day; TimeSpan time;
-                if (!DateText.TryDate(_date.Text, DateTime.Today, out day)) { Ui.Problem(this, "Fido couldn't read the date. Try something like " + DateText.Date(DateTime.Today) + ", or 12/19/2026."); _date.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
-                if (!DateText.TryTime(_time.Text, out time)) { Ui.Problem(this, "Fido couldn't read the time. Try something like 9:30 AM."); _time.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
-                string doing = _doing.SelectedIndex <= 0 ? "" : (string)_doing.SelectedItem;
-                string feeling = _feeling.SelectedIndex <= 0 ? "" : (string)_feeling.SelectedItem;
-                if (feeling == Journal.Other) feeling = _otherFeeling.Text.Trim();
-                if (_text.Text.Trim().Length == 0 && doing.Length == 0 && feeling.Length == 0 && _entry.QuoteIds.Count == 0)
-                {
-                    Ui.Problem(this, "This entry is empty. Write something, or choose Cancel.");
-                    _text.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return;
-                }
-                _entry.When = DateText.ToMinute(day.Date + time);
-                if (_entry.TimeGuessed && _time.Text != _original.Split('\u0001')[1]) _entry.TimeGuessed = false;
-                _entry.Doing = doing;
-                _entry.DoingDetail = DetailQuestion(doing) != null ? _doingDetail.Text.Trim() : "";
-                _entry.Feeling = feeling;
-                _entry.Music = _music.Text.Trim();
-                if (_entry.Music.Length == 0 && doing == "Listening to music") _entry.Music = _entry.DoingDetail;
-                _entry.Tags = _tags.Text.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                _entry.Text = _text.Text.Replace("\r\n", "\n").TrimEnd();
-                _entry.Changed = DateTime.Now;
-                _entry.Fingerprint = Fingerprint.Of(_entry.When, _entry.Text);
+                if (!Apply()) { e.Cancel = true; DialogResult = DialogResult.None; return; }
             }
             else if (Changed)
             {
                 int c = Ui.Choose(this, "Unsaved changes", "This entry has changes that aren't saved.", "Save", "Don't save", "Keep writing");
-                if (c == 0) { DialogResult = DialogResult.OK; e.Cancel = true; BeginInvoke((Action)Close); return; }
-                if (c != 1) { e.Cancel = true; DialogResult = DialogResult.None; return; }
+                if (c == 0) { if (!Apply()) { e.Cancel = true; DialogResult = DialogResult.None; return; } DialogResult = DialogResult.OK; }
+                else if (c != 1) { e.Cancel = true; DialogResult = DialogResult.None; return; }
             }
             base.OnFormClosing(e);
         }

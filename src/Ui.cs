@@ -185,8 +185,12 @@ namespace Fido
         }
 
         /// <summary>A question with several answers, as buttons. Returns the index chosen, or -1 for Escape.</summary>
+        /// <summary>For automatic tests: answers given to Choose instead of asking.</summary>
+        public static Queue<int> TestChoices;
+
         public static int Choose(IWin32Window owner, string title, string question, params string[] answers)
         {
+            if (TestChoices != null && TestChoices.Count > 0) return TestChoices.Dequeue();
             using (var d = new DialogForm(title))
             {
                 d.AddText(question);
