@@ -114,6 +114,7 @@ static class CoreTests {
     Check(Directory.GetFiles(app.BackupFolder).Length == 2, "backups keep the newest " + app.BackupsKept);
     fails += SampleFiles.Run();
     fails += CalendarTests.Run();
+    fails += ConnectionTests.Run();
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
   }

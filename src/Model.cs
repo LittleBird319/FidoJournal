@@ -100,6 +100,10 @@ namespace Fido
         [DataMember(Order = 5)] public List<string> ExtraDoings = new List<string>();
         /// <summary>Words the spell checker should accept (names like Ellie or Biscuit).</summary>
         [DataMember(Order = 6)] public List<string> Dictionary = new List<string>();
+        /// <summary>What has already come in from elsewhere ("mastodon:server:id"), so it never comes in twice.</summary>
+        [DataMember(Order = 7)] public List<string> ImportedIds = new List<string>();
+        /// <summary>Entries waiting to be checked before they're saved (voice messages from Telegram).</summary>
+        [DataMember(Order = 8)] public List<Entry> Inbox = new List<Entry>();
 
         public static readonly string[] BuiltInDoings = { "Playing a game", "Listening to music", "Reading a book", "Watching TV" };
         public const string Other = "Other";

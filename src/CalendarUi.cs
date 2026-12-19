@@ -310,6 +310,7 @@ namespace Fido
             {
                 foreach (var r in due)
                 {
+                    TelegramListener.SendReminder(App, "Reminder: " + r.Event.Title + ", " + r.Event.WhenText(r.Occurrence) + ".");
                     using (var d = new ReminderDialog(r, App, PlaySound))
                     {
                         d.ShowDialog(_owner());

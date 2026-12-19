@@ -64,6 +64,22 @@ namespace Fido
         /// <summary>Add the weather to every new entry. Off: only when asked (Alt+N).</summary>
         [DataMember(Order = 32)] public bool WeatherAuto;
         [DataMember(Order = 33)] public List<string> RecentEmoji = new List<string>();
+        // Mastodon.
+        [DataMember(Order = 34)] public string MastodonServer;
+        [DataMember(Order = 35)] public string MastodonToken;          // locked to this Windows account
+        [DataMember(Order = 36)] public string MastodonAccount;
+        [DataMember(Order = 37)] public bool MastodonBookmarksOff;
+        [DataMember(Order = 38)] public bool MastodonFavoritesOff;
+        /// <summary>Posts from before this date aren't brought in (the user chose "only new ones").</summary>
+        [DataMember(Order = 39)] public DateTime MastodonSince;
+        [DataMember(Order = 40)] public bool MastodonFirstDone;
+        // Telegram.
+        [DataMember(Order = 41)] public string TelegramToken;          // locked to this Windows account
+        [DataMember(Order = 42)] public string TelegramBotName;
+        [DataMember(Order = 43)] public long TelegramOwnerId;
+        [DataMember(Order = 44)] public long TelegramChatId;
+        [DataMember(Order = 45)] public string TelegramOwnerName;
+        [DataMember(Order = 46)] public bool TelegramRemindersOff;
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -133,6 +149,9 @@ namespace Fido
                 if (j.ExtraFeelings == null) j.ExtraFeelings = new List<string>();
                 if (j.ExtraDoings == null) j.ExtraDoings = new List<string>();
                 if (j.Dictionary == null) j.Dictionary = new List<string>();
+                if (j.ImportedIds == null) j.ImportedIds = new List<string>();
+                if (j.Inbox == null) j.Inbox = new List<Entry>();
+                foreach (var e in j.Inbox) { if (e.Attachments == null) e.Attachments = new List<Attachment>(); if (e.Tags == null) e.Tags = new List<string>(); if (e.QuoteIds == null) e.QuoteIds = new List<string>(); }
                 foreach (var e in j.Entries)
                 {
                     if (e.Attachments == null) e.Attachments = new List<Attachment>();

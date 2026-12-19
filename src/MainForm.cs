@@ -30,6 +30,11 @@ namespace Fido
         public readonly List<Command> Commands = new List<Command>();
 
         public readonly Reminders Reminders;
+        public string JournalFile { get { return _app.JournalFile; } }
+        public string Password { get { return _password; } }
+        readonly MastodonSync _mastodon = new MastodonSync();
+        TelegramListener _telegram;
+        readonly System.Windows.Forms.Timer _syncTimer = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
         readonly NotifyIcon _tray = new NotifyIcon();
         bool _unlocked, _exiting, _startHidden, _trayMode;
 
@@ -68,6 +73,8 @@ namespace Fido
             _list.KeyDown += ListKeyDown;
             _list.DoubleClick += (s, e) => EditSelected();
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
+            _telegram = new TelegramListener(app, this);
+            _syncTimer.Tick += (s, e) => { if (_unlocked) _mastodon.Run(this, _app, _journal, true); };
             SetUpTray();
         }
 
@@ -96,6 +103,7 @@ namespace Fido
                 value = false;
                 if (!IsHandleCreated) CreateHandle();
                 Reminders.Start();
+                _telegram.Start();
             }
             base.SetVisibleCore(value);
         }
@@ -141,6 +149,7 @@ namespace Fido
         void ExitFully()
         {
             _exiting = true;
+            _telegram.Stop();
             Audio.StopPlaying();
             _tray.Visible = false;
             Close();
@@ -179,6 +188,9 @@ namespace Fido
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
+            Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
+            Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
+            Add("&Go", "Check Mastodon &now", Keys.Control | Keys.Shift | Keys.M, "Ctrl+Shift+M", () => { if (!MastodonSync.Connected(_app)) Speech.Say("Mastodon isn't connected. Connect it in Settings, Connections."); else _mastodon.Run(this, _app, _journal, false); });
             Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
             Add("&Go", "View &quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", ViewQuotes);
             Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", MissingTimes);
@@ -225,6 +237,7 @@ namespace Fido
             if (!Unlock()) { ExitFully(); return; }
             AfterUnlock();
             Reminders.Start();
+            _telegram.Start();
             if (_app.CheckUpdatesAtStart) UpdateUi.CheckQuietly(this, _app);
         }
 
@@ -254,6 +267,96 @@ namespace Fido
             if (missing > 0) words += " " + DateText.Count(missing, "recording is", "recordings are") + " missing from the folder " + Media.Folder(_app.JournalFile) + ".";
             Speech.Say(words, false);
             _list.Focus();
+            TakeIncoming();
+            if (_journal.Inbox.Count > 0) Speech.Say(DateText.Count(_journal.Inbox.Count, "voice message is", "voice messages are") + " waiting to be checked. Control Shift I opens the inbox.", false);
+            _mastodon.Run(this, _app, _journal, true);
+            _syncTimer.Start();
+        }
+
+        /// <summary>The list again, staying on the same entry.</summary>
+        public void RefillKeep() { Refill(Selected); }
+
+        /// <summary>
+        /// Brings in what came from Telegram: words and pictures become entries; voice messages go to the inbox,
+        /// to be checked before they're saved. Waits while the journal is locked.
+        /// </summary>
+        public void TakeIncoming()
+        {
+            if (!_unlocked) return;
+            List<Incoming> items;
+            lock (TelegramListener.QueueLock) { var q = Telegram.LoadQueue(); items = q.Items; q.Items = new List<Incoming>(); Telegram.SaveQueue(q); }
+            if (items.Count == 0) return;
+            int entries = 0, toCheck = 0;
+            foreach (var inc in items)
+            {
+                var e = new Entry { When = inc.When, Text = inc.Text ?? "", Source = "telegram", Tags = new List<string> { "Telegram" } };
+                if (inc.File != null)
+                {
+                    try
+                    {
+                        string temp = Telegram.TakeFile(inc);
+                        e.Attachments.Add(Media.Add(_app.JournalFile, _password, temp, inc.Name ?? "Attachment"));
+                        File.Delete(temp);
+                    }
+                    catch { }
+                    Telegram.DropFile(inc);
+                }
+                e.Fingerprint = Fingerprint.Of(e.When, e.Text);
+                if (inc.Kind == "voice") { _journal.Inbox.Add(e); toCheck++; }
+                else { _journal.Entries.Add(e); entries++; }
+            }
+            Save();
+            Refill(Selected);
+            var words = new List<string>();
+            if (entries > 0) words.Add(DateText.Count(entries, "entry", "entries") + " from Telegram added");
+            if (toCheck > 0) words.Add(DateText.Count(toCheck, "voice message", "voice messages") + " waiting in the inbox, Control Shift I");
+            Sounds.Play(Sound.Saved);
+            Speech.Say(string.Join(". ", words) + ".", false);
+        }
+
+        void OpenInbox()
+        {
+            while (true)
+            {
+                Entry chosen;
+                using (var w = new InboxWindow(_journal))
+                {
+                    var r = w.ShowDialog(this);
+                    if (w.DeletedAny) Save();
+                    if (r != DialogResult.OK || w.Open == null) return;
+                    chosen = w.Open;
+                }
+                // Turn the voice message into words in the entry window, where they can be checked before saving.
+                string audio = null; bool temp = false;
+                try { if (chosen.Attachments.Count > 0) audio = Media.Playable(_app.JournalFile, _password, chosen.Attachments[0], out temp); } catch { }
+                using (var d = new EntryDialog(_journal, chosen, true, Context()) { TranscribeWhenShown = audio })
+                {
+                    var r = d.ShowDialog(this);
+                    if (temp) { try { File.Delete(audio); } catch { } }
+                    if (d.JournalListsChanged) Save();
+                    if (r != DialogResult.OK) return;
+                    _journal.Inbox.Remove(chosen);
+                    _journal.Entries.Add(chosen);
+                    Save();
+                    Refill(chosen);
+                    Sounds.Play(Sound.Saved);
+                    Speech.Say("Entry saved." + (_journal.Inbox.Count > 0 ? " " + DateText.Count(_journal.Inbox.Count, "more is", "more are") + " waiting." : ""));
+                    OfferEvents(chosen);
+                }
+                if (_journal.Inbox.Count == 0) return;
+            }
+        }
+
+        void OpenLink()
+        {
+            var e = Selected;
+            if (e == null) return;
+            var links = Links.In(e.Text);
+            if (links.Count == 0) { Speech.Say("This entry has no links."); return; }
+            int c = links.Count == 1 ? 0 : Ui.Choose(this, "Open a link", "Which link?", links.Take(10).ToArray());
+            if (c < 0) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(links[c]) { UseShellExecute = true }); Speech.Say("Opening the link in your browser."); }
+            catch (Exception ex) { Ui.Problem(this, "The link couldn't be opened: " + ex.Message); }
         }
 
         bool Open()
@@ -314,6 +417,7 @@ namespace Fido
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            _telegram.Stop();
             Storage.SaveAppSettings(_app);
             Reminders.Stop();
             _tray.Visible = false;
@@ -684,7 +788,10 @@ namespace Fido
         {
             using (var d = new SettingsDialog(_app, _password != null))
             {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
+                var result = d.ShowDialog(this);
+                if (d.TelegramChanged) _telegram.Restart();
+                if (d.MastodonConnected) _mastodon.Run(this, _app, _journal, false);
+                if (result != DialogResult.OK) return;
                 if (d.PasswordChange != null)
                 {
                     string old = _password;

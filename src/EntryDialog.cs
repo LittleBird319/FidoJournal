@@ -45,6 +45,8 @@ namespace Fido
         readonly List<string> _temporary = new List<string>();
         CancellationTokenSource _transcribing;
         public bool StartRecordingWhenShown;
+        /// <summary>An audio file to turn into words as soon as the window opens (a voice message from the inbox).</summary>
+        public string TranscribeWhenShown;
 
         public EntryDialog(Journal journal, Entry entry, bool isNew, EntryContext ctx = null) : base(isNew ? "New entry" : "Entry")
         {
@@ -108,6 +110,7 @@ namespace Fido
                 if (_lookForMusic && _music.Text.Length == 0) LookQuietly();
                 if (isNew && _weather.Text.Length == 0 && _ctx.App.WeatherAuto && !string.IsNullOrEmpty(_ctx.App.WeatherPlace)) WeatherQuietly();
                 if (StartRecordingWhenShown) BeginInvoke((Action)ToggleRecording);
+                if (TranscribeWhenShown != null) BeginInvoke((Action)(() => { if (SpeechUi.Ensure(this, _ctx.App)) Transcribe(TranscribeWhenShown, true); }));
             };
         }
 

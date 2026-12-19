@@ -7,6 +7,17 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.9
+- Mastodon: connect in Settings, Connections. Your bookmarks and favorites come into your journal as entries,
+  with who posted them, the post, its pictures and their descriptions, and the link. The first time, you choose
+  all of them, ones from a date, or only new ones. Fido checks every half hour; Ctrl+Shift+M checks now.
+  Nothing ever comes in twice. Fido can only read; it can't post or change anything.
+- Telegram: set up Fido's own bot in Settings, Connections (Fido walks you through it). Words and pictures you
+  send it become entries. Voice messages wait in the inbox (Ctrl+Shift+I) so you can check the words before
+  saving. Only you can send to it. Things you send while the journal is locked wait safely until you open it.
+  Reminders can come to Telegram too.
+- Ctrl+L opens a link in the entry you're on.
+
 What's new in 0.8
 - Emojis: Ctrl+J in an entry (or a quote) opens Fido's emoji picker. Type a word like dog, laugh or heart,
   press Down Arrow to the list, and Enter puts the emoji where you were typing and closes the picker at once.

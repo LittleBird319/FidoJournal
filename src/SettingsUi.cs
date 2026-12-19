@@ -22,6 +22,12 @@ namespace Fido
         readonly CheckBox _weatherAuto = new CheckBox { Text = "Add the weather to &every new entry (otherwise, only when you press Alt+N)", AutoSize = true };
         readonly Label _townNow = new Label { AutoSize = false };
         Place _pickedPlace; bool _clearPlace;
+        readonly Label _mastoNow = new Label { AutoSize = false }, _tgNow = new Label { AutoSize = false };
+        readonly TextBox _mastoServer = new TextBox();
+        readonly CheckBox _mastoBookmarks = new CheckBox { Text = "Bring in my &bookmarks", AutoSize = true };
+        readonly CheckBox _mastoFavorites = new CheckBox { Text = "Bring in my fa&vorites", AutoSize = true };
+        readonly CheckBox _tgReminders = new CheckBox { Text = "Send my &reminders to Telegram too", AutoSize = true };
+        public bool TelegramChanged, MastodonConnected;
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
         readonly TextBox _fillerWords = new TextBox();
@@ -47,8 +53,8 @@ namespace Fido
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
-            ClientSize = new Size(760, 420);
-            _tabs.Bounds = new Rectangle(10, 10, 740, 360);
+            ClientSize = new Size(760, 460);
+            _tabs.Bounds = new Rectangle(10, 10, 740, 400);
             Controls.Add(_tabs);
 
             var general = Page("General");
@@ -82,6 +88,21 @@ namespace Fido
             wx.AddRow("", noWeather); noWeather.AccessibleName = "No weather";
             wx.AddWide(_weatherAuto);
             wx.AddWide(_celsius);
+            var con = Page("Connections");
+            con.AddWide(_mastoNow);
+            con.AddRow("Your &Mastodon server or address:", _mastoServer);
+            var mConnect = new Button { Text = "&Connect to Mastodon..." };
+            con.AddRow("", mConnect); mConnect.AccessibleName = "Connect to Mastodon";
+            var mOff = new Button { Text = "&Disconnect Mastodon" };
+            con.AddRow("", mOff); mOff.AccessibleName = "Disconnect Mastodon";
+            con.AddWide(_mastoBookmarks);
+            con.AddWide(_mastoFavorites);
+            con.AddWide(_tgNow);
+            var tConnect = new Button { Text = "Set up &Telegram..." };
+            con.AddRow("", tConnect); tConnect.AccessibleName = "Set up Telegram";
+            var tOff = new Button { Text = "Disconnect Tele&gram" };
+            con.AddRow("", tOff); tOff.AccessibleName = "Disconnect Telegram";
+            con.AddWide(_tgReminders);
             var bk = Page("Backups");
             bk.AddWide(_backups);
             bk.AddRow("Backup &folder (empty: a Backups folder beside the journal):", _backupFolder);
@@ -96,14 +117,23 @@ namespace Fido
             if (_hasPassword) { pw.AddRow("", removePw); removePw.AccessibleName = "Remove the password"; }
             pw.AddText("If you forget the password, nobody can open the journal, not even Fido. Keep it somewhere safe.");
 
-            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Bounds = new Rectangle(560, 380, 90, 30) };
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(660, 380, 90, 30) };
+            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Bounds = new Rectangle(560, 420, 90, 30) };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(660, 420, 90, 30) };
             Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
 
             _defaultTime.Text = DateText.Time(DateTime.Today + app.DefaultImportTime());
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
             _celsius.Checked = app.Celsius;
+            _mastoNow.Width = _tgNow.Width = RowLayout.TextWidth; _mastoNow.Height = _tgNow.Height = 22;
+            _mastoServer.Text = app.MastodonServer ?? "";
+            _mastoBookmarks.Checked = !app.MastodonBookmarksOff; _mastoFavorites.Checked = !app.MastodonFavoritesOff;
+            _tgReminders.Checked = !app.TelegramRemindersOff;
+            ShowConnections();
+            mConnect.Click += (s, e) => { if (MastodonUi.Connect(this, _app, _mastoServer.Text)) { MastodonConnected = true; ShowConnections(); } };
+            mOff.Click += (s, e) => { if (Ui.YesNo(this, "Disconnect Mastodon? What's already in your journal stays.", false)) { MastodonUi.Disconnect(_app); ShowConnections(); } };
+            tConnect.Click += (s, e) => { if (TelegramUi.Connect(this, _app)) { TelegramChanged = true; ShowConnections(); } };
+            tOff.Click += (s, e) => { if (Ui.YesNo(this, "Disconnect Telegram? What's already in your journal stays.", false)) { TelegramUi.Disconnect(_app); TelegramChanged = true; ShowConnections(); } };
             _weatherAuto.Checked = app.WeatherAuto;
             _townNow.Text = string.IsNullOrEmpty(app.WeatherPlace) ? "Weather is off: no town chosen." : "Weather for: " + app.WeatherPlace + ".";
             _townNow.Width = RowLayout.TextWidth; _townNow.Height = 22;
@@ -136,6 +166,12 @@ namespace Fido
             browse.Click += (s, e) => { using (var d = new FolderBrowserDialog { Description = "Choose a folder for backups, such as an external drive or a synced folder." }) if (d.ShowDialog(this) == DialogResult.OK) _backupFolder.Text = d.SelectedPath; };
             setPw.Click += (s, e) => { var p = FirstRun.NewPassword(this); if (p != null) { PasswordChange = p; Speech.Say("The new password will be used when you choose OK."); } };
             removePw.Click += (s, e) => { if (Ui.YesNo(this, "Remove the password? Your journal will be saved without a lock, and anyone who can open your files could read it.", false)) { PasswordChange = ""; Speech.Say("The password will be removed when you choose OK."); } };
+        }
+
+        void ShowConnections()
+        {
+            _mastoNow.Text = MastodonSync.Connected(_app) ? "Mastodon: connected as " + _app.MastodonAccount + "." : "Mastodon: not connected.";
+            _tgNow.Text = !TelegramUi.Connected(_app) ? "Telegram: not set up." : "Telegram: connected to " + _app.TelegramBotName + (_app.TelegramOwnerId != 0 ? ", taking messages from " + _app.TelegramOwnerName + "." : ". Send it a message from your phone to finish.");
         }
 
         void FindTown()
@@ -175,7 +211,7 @@ namespace Fido
                 TimeSpan t;
                 if (!DateText.TryTime(_defaultTime.Text, out t)) { _tabs.SelectedIndex = 0; Ui.Problem(this, "Fido couldn't read the time for imported entries. Try something like 12:00 PM."); _defaultTime.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 string folder = _backupFolder.Text.Trim();
-                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 4; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
+                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 5; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
                 TimeSpan morning; int nag;
                 if (!DateText.TryTime(_morning.Text, out morning)) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Fido couldn't read the time for morning reminders. Try something like 8:00 AM."); _morning.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 if (!int.TryParse(_nag.Text.Trim(), out nag) || nag < 1 || nag > 120) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Choose a number of minutes from 1 to 120."); _nag.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
@@ -192,6 +228,8 @@ namespace Fido
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
                 _app.Celsius = _celsius.Checked;
+                _app.MastodonBookmarksOff = !_mastoBookmarks.Checked; _app.MastodonFavoritesOff = !_mastoFavorites.Checked;
+                _app.TelegramRemindersOff = !_tgReminders.Checked;
                 _app.WeatherAuto = _weatherAuto.Checked;
                 if (_pickedPlace != null) { _app.WeatherPlace = _pickedPlace.ToString(); _app.WeatherLatitude = _pickedPlace.Latitude; _app.WeatherLongitude = _pickedPlace.Longitude; }
                 else if (_clearPlace) _app.WeatherPlace = null;
