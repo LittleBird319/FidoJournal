@@ -27,12 +27,14 @@ namespace Fido
     /// <summary>When to be reminded, before an event.</summary>
     public static class RemindWhen
     {
-        public const string MorningOf = "morning", DayBefore = "daybefore", HourBefore = "hour", QuarterHour = "15min", AtTime = "attime";
-        public static readonly string[] All = { MorningOf, DayBefore, HourBefore, QuarterHour, AtTime };
+        public const string WeekBefore = "week", TwoDaysBefore = "twodays", MorningOf = "morning", DayBefore = "daybefore", HourBefore = "hour", QuarterHour = "15min", AtTime = "attime";
+        public static readonly string[] All = { WeekBefore, TwoDaysBefore, DayBefore, MorningOf, HourBefore, QuarterHour, AtTime };
         public static string Name(string k, AppSettings app)
         {
             switch (k)
             {
+                case WeekBefore: return "One week before (in the morning)";
+                case TwoDaysBefore: return "Two days before (in the morning)";
                 case MorningOf: return "The morning of (" + DateText.Time(DateTime.Today.AddMinutes(app.MorningMinutes)) + ")";
                 case DayBefore: return "The day before";
                 case HourBefore: return "One hour before";
@@ -42,7 +44,7 @@ namespace Fido
         }
         public static string Short(string k)
         {
-            switch (k) { case MorningOf: return "the morning of"; case DayBefore: return "the day before"; case HourBefore: return "one hour before"; case QuarterHour: return "15 minutes before"; default: return "at the time"; }
+            switch (k) { case WeekBefore: return "one week before"; case TwoDaysBefore: return "two days before"; case MorningOf: return "the morning of"; case DayBefore: return "the day before"; case HourBefore: return "one hour before"; case QuarterHour: return "15 minutes before"; default: return "at the time"; }
         }
     }
 
@@ -120,6 +122,8 @@ namespace Fido
             var morning = TimeSpan.FromMinutes(app.MorningMinutes);
             switch (when)
             {
+                case RemindWhen.WeekBefore: return occurrence.Date.AddDays(-7) + morning;
+                case RemindWhen.TwoDaysBefore: return occurrence.Date.AddDays(-2) + morning;
                 case RemindWhen.MorningOf: return occurrence.Date + morning;
                 case RemindWhen.DayBefore: return AllDay ? occurrence.Date.AddDays(-1) + morning : occurrence.AddDays(-1);
                 case RemindWhen.HourBefore: return AllDay ? occurrence.Date + morning : occurrence.AddHours(-1);
@@ -199,10 +203,10 @@ namespace Fido
                 // one matters. (A daily reminder missed yesterday isn't shown once today's has come.)
                 DateTime? latest = null;
                 var from = now.AddDays(-2);
-                for (int i = 0; i < 8; i++)
+                for (int i = 0; i < 14; i++)
                 {
                     var occ = e.NextOccurrence(from);
-                    if (occ == null || occ.Value > now.AddDays(2)) break;
+                    if (occ == null || occ.Value > now.AddDays(8)) break;
                     if (e.Reminders.Any(w => e.AlertTime(occ.Value, w, app) <= now)) latest = occ.Value;
                     from = e.AllDay ? occ.Value.Date.AddDays(1) : occ.Value.AddMinutes(1);
                 }

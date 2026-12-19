@@ -23,10 +23,34 @@ namespace Fido
         public static void Say(string text) { Say(text, true); }
 
         /// <param name="interrupt">true stops what the screen reader is saying first; false waits its turn.</param>
+        /// <summary>Words Fido says differently from how they're written (from Settings): written word, spoken word.</summary>
+        public static System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> SayAs = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
+
+        public static void SetSayAs(System.Collections.Generic.IEnumerable<string> lines)
+        {
+            SayAs.Clear();
+            foreach (var l in lines ?? new string[0])
+            {
+                int i = l.IndexOf('=');
+                if (i <= 0) continue;
+                string a = l.Substring(0, i).Trim(), b = l.Substring(i + 1).Trim();
+                if (a.Length > 0 && b.Length > 0) SayAs.Add(new System.Collections.Generic.KeyValuePair<string, string>(a, b));
+            }
+        }
+
+        /// <summary>The words as Fido should say them. The status line still shows them as written.</summary>
+        public static string Spoken(string text)
+        {
+            foreach (var p in SayAs)
+                text = System.Text.RegularExpressions.Regex.Replace(text, @"\b" + System.Text.RegularExpressions.Regex.Escape(p.Key) + @"\b", p.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return text;
+        }
+
         public static void Say(string text, bool interrupt)
         {
             if (string.IsNullOrEmpty(text)) return;
             if (_status != null && !_status.IsDisposed) _status.Text = text;
+            text = Spoken(text);
             if (TryJaws(text, interrupt)) return;
             TryUia(text, interrupt);
         }

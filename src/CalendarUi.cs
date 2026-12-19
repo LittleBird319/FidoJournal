@@ -25,7 +25,7 @@ namespace Fido
             AddRow("&Time (leave empty for all day):", _time);
             AddRow("&Repeats:", _repeat);
             AddText("Remind me:");
-            string keys = "mbhfa";
+            string keys = "wybmhfa";
             int k = 0;
             foreach (var w in RemindWhen.All)
             {
@@ -194,6 +194,7 @@ namespace Fido
         {
             _sound = sound;
             TopMost = true;
+            Shown += (s, e) => Ui.ForceForeground(this);
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
             string lead = r.Occurrence > DateTime.Now ? (r.Event.AllDay && r.Occurrence.Date == DateTime.Today ? "Today: " : "Coming up: ") : r.Occurrence.AddMinutes(-1) < DateTime.Now && DateTime.Now < r.Occurrence.AddMinutes(5) ? "Now: " : "";
@@ -272,6 +273,7 @@ namespace Fido
         {
             Data.Events.Add(e);
             Save();
+            Sounds.Play(Sound.Event);
             if (!App.StartWithWindowsAsked)
             {
                 App.StartWithWindowsAsked = true;
@@ -281,7 +283,12 @@ namespace Fido
             }
         }
 
-        public void PlaySound() { Audio.PlaySound(string.IsNullOrEmpty(App.ReminderSound) ? Audio.DefaultReminderSound() : App.ReminderSound, System.Media.SystemSounds.Exclamation); }
+        public void PlaySound()
+        {
+            if (!string.IsNullOrEmpty(App.ReminderSound)) Audio.PlaySound(App.ReminderSound, System.Media.SystemSounds.Exclamation);
+            else if (!Sounds.Off) Sounds.Play(Sound.Reminder);
+            else Audio.PlaySound(Audio.DefaultReminderSound(), System.Media.SystemSounds.Exclamation);
+        }
 
         public void CheckNow()
         {

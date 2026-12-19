@@ -51,6 +51,15 @@ static class CalendarTests {
     Check(Calendar.Due(d, app, new DateTime(2026,12,30,9,5,0)).Count == 0 && Calendar.Due(d, app, new DateTime(2026,12,30,9,10,0)).Count == 1, "snooze ten minutes");
     Calendar.MarkDone(d, Calendar.Due(d, app, new DateTime(2026,12,30,9,10,0))[0], app, new DateTime(2026,12,30,9,10,0));
     Check(Calendar.Due(d, app, new DateTime(2026,12,30,11,0,0)).Count == 0 && groom.Done.Count == 1, "done means no more reminders for it");
+    // A week and two days before, in the morning (for setting up rides).
+    var ride = new CalendarData(); var concert = new CalendarEvent { Title = "Concert", Start = new DateTime(2027,1,15,19,0,0), Reminders = new List<string>{ RemindWhen.WeekBefore, RemindWhen.TwoDaysBefore } };
+    ride.Events.Add(concert);
+    Check(concert.AlertTime(concert.Start, RemindWhen.WeekBefore, app) == new DateTime(2027,1,8,8,0,0) && concert.AlertTime(concert.Start, RemindWhen.TwoDaysBefore, app) == new DateTime(2027,1,13,8,0,0), "a week before and two days before, at 8:00 AM");
+    Check(Calendar.Due(ride, app, new DateTime(2027,1,8,7,59,0)).Count == 0, "not before a week ahead");
+    var wk = Calendar.Due(ride, app, new DateTime(2027,1,8,8,0,0)); Check(wk.Count == 1 && wk[0].When == RemindWhen.WeekBefore, "a week ahead it reminds");
+    Calendar.Answer(ride, wk[0], app, new DateTime(2027,1,8,8,1,0));
+    Check(Calendar.Due(ride, app, new DateTime(2027,1,12,9,0,0)).Count == 0, "quiet in between");
+    var two = Calendar.Due(ride, app, new DateTime(2027,1,13,8,0,0)); Check(two.Count == 1 && two[0].When == RemindWhen.TwoDaysBefore, "and again two days ahead");
     // Missed while Fido was closed: shown when it opens, up to a day after.
     var missed = new CalendarData(); missed.Events.Add(new CalendarEvent { Title = "Call", Start = new DateTime(2026,12,30,10,0,0), Reminders = new List<string>{ RemindWhen.MorningOf, RemindWhen.AtTime } });
     var late = Calendar.Due(missed, app, new DateTime(2026,12,30,15,0,0));

@@ -1,6 +1,6 @@
 // Fido - finding out what music is playing.
 // Windows knows what's playing in apps that use its media controls (Spotify, browsers and YouTube, Media Player,
-// Apple Music and many more). Fido asks Windows through a small PowerShell script, so no extra parts are needed.
+// Apple Music and many more). iTunes doesn't, so it's asked directly when it's open. Fido asks Windows through a small PowerShell script, so no extra parts are needed.
 // Nothing is sent anywhere: the question goes to Windows on this computer only.
 
 using System;
@@ -28,6 +28,54 @@ foreach ($s in $mgr.GetSessions()) {
 
         /// <summary>What's playing, written like "Dreams by Fleetwood Mac", or null when nothing is playing.</summary>
         public static string Find(int timeoutMs = 8000)
+        {
+            return FromWindows(timeoutMs) ?? FromITunes();
+        }
+
+        /// <summary>
+        /// iTunes for Windows doesn't tell Windows what it's playing, but it answers programs that ask it directly.
+        /// Only asked when iTunes is already open, so Fido never starts it.
+        /// </summary>
+        public static string FromITunes()
+        {
+            try
+            {
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT || Process.GetProcessesByName("iTunes").Length == 0) return null;
+                string result = null;
+                var t = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        var type = Type.GetTypeFromProgID("iTunes.Application");
+                        if (type == null) return;
+                        object app = Activator.CreateInstance(type);
+                        try
+                        {
+                            var flags = System.Reflection.BindingFlags.GetProperty;
+                            int state = Convert.ToInt32(type.InvokeMember("PlayerState", flags, null, app, null));
+                            if (state != 1) return;   // 1: playing
+                            object track = type.InvokeMember("CurrentTrack", flags, null, app, null);
+                            if (track == null) return;
+                            var tt = track.GetType();
+                            string name = (tt.InvokeMember("Name", flags, null, track, null) as string ?? "").Trim();
+                            string artist = (tt.InvokeMember("Artist", flags, null, track, null) as string ?? "").Trim();
+                            if (name.Length > 0) result = artist.Length > 0 ? name + " by " + artist : name;
+                            System.Runtime.InteropServices.Marshal.ReleaseComObject(track);
+                        }
+                        finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(app); }
+                    }
+                    catch { }
+                });
+                t.SetApartmentState(System.Threading.ApartmentState.STA);
+                t.IsBackground = true;
+                t.Start();
+                t.Join(5000);
+                return result;
+            }
+            catch { return null; }
+        }
+
+        static string FromWindows(int timeoutMs)
         {
             try
             {

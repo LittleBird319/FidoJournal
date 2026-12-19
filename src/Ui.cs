@@ -175,10 +175,46 @@ namespace Fido
 
     public static class Ui
     {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint to, bool on);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
+
+        /// <summary>
+        /// Brings a Fido window to the front with the keyboard focus, even when Windows would rather not (after an
+        /// update, or when Fido starts in the background), so the screen reader lands in it.
+        /// </summary>
+        public static void ForceForeground(Form f)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || f == null || !f.IsHandleCreated) return;
+            try
+            {
+                var fg = GetForegroundWindow();
+                if (fg == f.Handle) return;
+                uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
+                bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+                try
+                {
+                    if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal;
+                    bool top = f.TopMost;
+                    f.TopMost = true;
+                    BringWindowToTop(f.Handle);
+                    SetForegroundWindow(f.Handle);
+                    f.Activate();
+                    f.TopMost = top;
+                }
+                finally { if (attached) AttachThreadInput(me, fgThread, false); }
+            }
+            catch { }
+        }
+
         /// <summary>For automatic tests: messages are collected here instead of shown.</summary>
         public static List<string> TestMessages;
         public static void Info(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Information); }
-        public static void Problem(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        public static void Problem(IWin32Window owner, string text) { if (TestMessages != null) { TestMessages.Add(text); return; } Sounds.Play(Sound.Problem); MessageBox.Show(owner, text, "Fido", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         public static bool YesNo(IWin32Window owner, string text, bool defaultYes)
         {
             if (TestMessages != null) { TestMessages.Add(text); return TestChoices != null && TestChoices.Count > 0 ? TestChoices.Dequeue() == 0 : defaultYes; }
@@ -218,7 +254,7 @@ namespace Fido
                 d.AddRow("&Password:", box);
                 d.AddButton("OK", DialogResult.OK);
                 d.AddButton("Cancel", DialogResult.Cancel);
-                d.Shown += (s, e) => box.Focus();
+                d.Shown += (s, e) => { ForceForeground(d); box.Focus(); };
                 return d.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
             }
         }

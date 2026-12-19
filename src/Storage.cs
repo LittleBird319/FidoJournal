@@ -53,6 +53,9 @@ namespace Fido
         [DataMember(Order = 23)] public bool TrayOpensWithoutPassword;  // the password is asked again when opened from the tray, unless set
         [DataMember(Order = 24)] public bool TrayExplained;
         [DataMember(Order = 25)] public bool EventsFromEntriesOff;
+        [DataMember(Order = 26)] public bool SoundsOff;
+        /// <summary>How Fido should say some words, like "Shivawn" for the name Siobhan: "written=spoken".</summary>
+        [DataMember(Order = 27)] public List<string> SayAs = new List<string>();
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -274,6 +277,7 @@ namespace Fido
                 {
                     var s = FromJson<AppSettings>(File.ReadAllText(SettingsFile, Encoding.UTF8));
                     if (s.FillerWords == null) s.FillerWords = new List<string>();
+                    if (s.SayAs == null) s.SayAs = new List<string>();
                     if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
                     if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
                     if (s.NagMinutes <= 0) s.NagMinutes = 5;

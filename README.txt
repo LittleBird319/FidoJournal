@@ -7,6 +7,15 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 0.5
+- Fido has its own sounds: a hello when it opens, listening and stopped for recording, saved, words ready,
+  added to the calendar, a gentle sound for problems, and a reminder chime. Settings can turn them off.
+- Reminders can also come one week before and two days before (in the morning), for setting up rides.
+- Music playing in iTunes is found too (iTunes doesn't tell Windows, so Fido asks it directly when it's open).
+- After an update, and when opened from the notification area, Fido takes the focus, so you can type the
+  password straight away.
+- Settings, General: words Fido should say differently, like a name that's spelled one way and said another.
+
 What's new in 0.4
 - Recording: press Ctrl+R in an entry to start, and Ctrl+R (or Escape) to stop. Windows' listening sounds play
   at the start and stop. Fido stays silent while you talk. Your words are turned into text on your own

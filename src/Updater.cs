@@ -93,7 +93,14 @@ namespace Fido
         public static bool StartInstaller(string file, out string error)
         {
             error = null;
-            try { Process.Start(new ProcessStartInfo(file, "/S /UPDATE") { UseShellExecute = true }); return true; }
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo(file, "/S /UPDATE") { UseShellExecute = true });
+                // Fido has the focus now, so it can let the installer have it, and the installer passes it on to the
+                // new Fido. Without this, Windows keeps the new Fido in the background and the screen reader stays put.
+                try { if (p != null) Ui.AllowSetForegroundWindow(p.Id); } catch { }
+                return true;
+            }
             catch (Exception ex) { error = ex.Message; return false; }
         }
     }

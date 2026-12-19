@@ -144,6 +144,8 @@ FunctionEnd
 Function .onInstSuccess
   ; After a quiet update, open Fido again.
   ${If} $IsUpdate == "1"
+    ; Let the new Fido take the focus, so the screen reader lands in it.
+    System::Call 'user32::AllowSetForegroundWindow(i -1)'
     Exec '"$INSTDIR\${EXE}"'
   ${EndIf}
 FunctionEnd

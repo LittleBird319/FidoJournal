@@ -14,7 +14,9 @@ if [ -z "$SKIP_TESTS" ]; then
   mcs $PRIV -langversion:7 -nowarn:162,429 -r:System.IO.Compression.dll -r:System.Runtime.Serialization.dll -r:System.Xml.dll -r:System.Security.dll -r:System.Core.dll -out:build/tests.exe $CORE tests/*.cs
   mono build/tests.exe | grep -v '^PASS' ; rm -f build/tests.exe
 fi
-mcs -target:winexe -langversion:7 -optimize+ -nowarn:162,429 -nostdlib $REFS -out:build/Fido.exe src/*.cs
+mcs -target:winexe -langversion:7 -optimize+ -nowarn:162,429 -nostdlib $REFS \
+  $(for f in sounds/*.wav; do printf -- '-resource:%s,Fido.Sounds.%s ' "$f" "$(basename "$f")"; done) \
+  -out:build/Fido.exe src/*.cs
 cp src/App.config build/Fido.exe.config
 # The speech engine (whisper.cpp, MIT license), fetched once and checked against its known fingerprint.
 WHISPER_VERSION=1.8.2

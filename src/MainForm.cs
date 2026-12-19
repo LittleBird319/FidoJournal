@@ -59,7 +59,7 @@ namespace Fido
             _list.SelectedIndexChanged += (s, e) => ShowSelected();
             _list.KeyDown += ListKeyDown;
             _list.DoubleClick += (s, e) => EditSelected();
-            Shown += (s, e) => { if (!_trayMode) Start(); };
+            Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             SetUpTray();
         }
 
@@ -97,11 +97,11 @@ namespace Fido
         {
             if (!_unlocked)
             {
-                Show(); WindowState = FormWindowState.Normal; Activate();
+                Show(); WindowState = FormWindowState.Normal; Ui.ForceForeground(this);
                 if (!Unlock()) { Hide(); return; }
                 AfterUnlock();
             }
-            else { Show(); WindowState = FormWindowState.Normal; Activate(); _list.Focus(); }
+            else { Show(); WindowState = FormWindowState.Normal; Ui.ForceForeground(this); _list.Focus(); }
         }
 
         void HideToTray()
@@ -213,6 +213,7 @@ namespace Fido
 
         void Start()
         {
+            Sounds.Play(Sound.Startup, false);
             if (!Unlock()) { ExitFully(); return; }
             AfterUnlock();
             Reminders.Start();
@@ -406,6 +407,7 @@ namespace Fido
                 _journal.Entries.Add(e);
                 Save();
                 Refill(e);
+                Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
             }
@@ -422,6 +424,7 @@ namespace Fido
                 if (r != DialogResult.OK) return;
                 Save();
                 Refill(e);
+                Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
             }

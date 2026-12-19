@@ -14,6 +14,8 @@ namespace Fido
         readonly TabControl _tabs = new TabControl();
         readonly TextBox _defaultTime = new TextBox();
         readonly CheckBox _music = new CheckBox { Text = "&Look for music playing when I start a new entry", AutoSize = true };
+        readonly CheckBox _sounds = new CheckBox { Text = "Play Fido's &sounds", AutoSize = true };
+        readonly TextBox _sayAs = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 70 };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
         readonly TextBox _fillerWords = new TextBox();
@@ -46,6 +48,8 @@ namespace Fido
             var general = Page("General");
             general.AddRow("&Time for imported entries that have none:", _defaultTime);
             general.AddWide(_music);
+            general.AddWide(_sounds);
+            general.AddRow("Words Fido should &say differently, one per line, like Siobhan = Shivawn:", _sayAs);
             general.AddWide(_updates);
             var rec = Page("Recordings");
             rec.AddWide(_fillers);
@@ -83,6 +87,8 @@ namespace Fido
             _defaultTime.Text = DateText.Time(DateTime.Today + app.DefaultImportTime());
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
+            _sounds.Checked = !app.SoundsOff;
+            _sayAs.Text = string.Join("\r\n", app.SayAs.Select(x => x.Replace("=", " = ")));
             _fillers.Checked = !app.KeepFillers;
             _fillerWords.Text = string.Join(", ", app.Fillers());
             _backups.Checked = !app.BackupsOff;
@@ -144,6 +150,10 @@ namespace Fido
                 _app.DefaultImportMinutes = (int)t.TotalMinutes;
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
+                _app.SoundsOff = !_sounds.Checked;
+                Sounds.Off = _app.SoundsOff;
+                _app.SayAs = _sayAs.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("=")).Select(l => { int i = l.IndexOf('='); return l.Substring(0, i).Trim() + "=" + l.Substring(i + 1).Trim(); }).ToList();
+                Speech.SetSayAs(_app.SayAs);
                 _app.KeepFillers = !_fillers.Checked;
                 var words = _fillerWords.Text.Split(',').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
                 _app.FillerWords = words.SequenceEqual(Fillers.Default) ? new System.Collections.Generic.List<string>() : words;

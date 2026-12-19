@@ -275,6 +275,7 @@ namespace Fido
             _text.Select(at, 0);
             _text.SelectedText = words;
             _text.Focus();
+            Sounds.Play(Sound.Words);
             Speech.Say("The words are in your entry at the cursor. Check them, then save.");
         }
 

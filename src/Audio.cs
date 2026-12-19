@@ -123,8 +123,8 @@ namespace Fido
         }
 
         /// <summary>The "listening" sound Windows uses for speech: played before recording starts.</summary>
-        public static void StartBeep() { PlaySound(WindowsSound("Speech On.wav"), SystemSounds.Asterisk); }
-        public static void StopBeep() { PlaySound(WindowsSound("Speech Off.wav"), SystemSounds.Exclamation); }
+        public static void StartBeep() { if (Sounds.Off) PlaySound(WindowsSound("Speech On.wav"), SystemSounds.Asterisk); else Sounds.Play(Sound.RecordStart); }
+        public static void StopBeep() { if (Sounds.Off) PlaySound(WindowsSound("Speech Off.wav"), SystemSounds.Exclamation); else Sounds.Play(Sound.RecordStop); }
 
         public static string DefaultReminderSound()
         {
