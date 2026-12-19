@@ -8,7 +8,7 @@ R=/usr/lib/mono/4.8-api
 VERSION=$(sed -n 's/.*VersionNumber = "\([0-9.]*\)".*/\1/p' src/Program.cs)
 REFS="-r:$R/mscorlib.dll -r:$R/System.dll -r:$R/System.Core.dll -r:$R/System.Windows.Forms.dll -r:$R/System.Drawing.dll -r:$R/Accessibility.dll -r:$R/System.Runtime.Serialization.dll -r:$R/System.Xml.dll -r:$R/System.Security.dll -r:$R/System.IO.Compression.dll"
 mkdir -p build dist
-CORE="src/Connections.cs src/Weather.cs src/Media.cs src/SpeechToText.cs src/Calendar.cs src/MusicFinder.cs src/Model.cs src/DateText.cs src/Fingerprint.cs src/OfficeCrypto.cs src/Importers.cs src/Storage.cs"
+CORE="src/Email.cs src/Connections.cs src/Weather.cs src/Media.cs src/SpeechToText.cs src/Calendar.cs src/MusicFinder.cs src/Model.cs src/DateText.cs src/Fingerprint.cs src/OfficeCrypto.cs src/Importers.cs src/Storage.cs"
 if [ -z "$SKIP_TESTS" ]; then
   PRIV=""; [ -f tests/SampleFiles.private.cs ] && PRIV="-define:PRIVATE_SAMPLES"
   mcs $PRIV -langversion:7 -nowarn:162,429 -r:System.IO.Compression.dll -r:System.Runtime.Serialization.dll -r:System.Xml.dll -r:System.Security.dll -r:System.Core.dll -out:build/tests.exe $CORE tests/*.cs

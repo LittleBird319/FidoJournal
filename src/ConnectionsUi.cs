@@ -7,6 +7,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -167,6 +168,132 @@ namespace Fido
                 }
                 return null;
             }
+        }
+    }
+
+    public static class EmailUi
+    {
+        public static bool Connected(AppSettings app) { return !string.IsNullOrEmpty(app.EmailAddress) && Secret.Unprotect(app.EmailPassword) != null; }
+
+        public static bool Connect(IWin32Window owner, AppSettings app)
+        {
+            using (var d = new DialogForm("Set up email"))
+            {
+                var steps = DialogForm.Reading(
+                    "Fido reads mail sent to a Gmail address of its own, and turns mail from your addresses into entries. Mail from anyone else is never added.\n\n" +
+                    "1. Make a new Gmail account just for Fido, or use one you don't use for anything else.\n" +
+                    "2. In that Google account, turn on 2-Step Verification (Google requires it for the next step). It's under Security in the account's settings.\n" +
+                    "3. Go to myaccount.google.com/apppasswords, signed in to that account. Type Fido as the app name and choose Create. Google shows a password of 16 letters: copy it.\n" +
+                    "4. Fill in the fields below: the Gmail address, the 16-letter app password, and the address or addresses you'll send from (your own email).\n\n" +
+                    "The app password is only for Fido. Fido keeps it locked to your Windows account, and you can remove it in your Google account any time. Voice memos attached to an email wait in the inbox for you to check.", 220);
+                d.AddRow("&How to:", steps);
+                var addr = new TextBox { Text = app.EmailAddress ?? "" };
+                var pass = new TextBox { UseSystemPasswordChar = true };
+                var from = new TextBox { Text = string.Join(", ", app.EmailFrom) };
+                d.AddRow("Fido's &Gmail address:", addr);
+                d.AddRow("&App password:", pass);
+                d.AddRow("Accept mail &from (your addresses):", from);
+                d.AddButton("Connect", DialogResult.OK);
+                d.AddButton("Cancel", DialogResult.Cancel);
+                d.Shown += (s, e) => steps.Focus();
+                while (d.ShowDialog(owner) == DialogResult.OK)
+                {
+                    var allowed = Gmail.Addresses(from.Text);
+                    string a = addr.Text.Trim(), p = Regex.Replace(pass.Text, @"\s", "");
+                    if (!Regex.IsMatch(a, @"^[\w.+-]+@[\w.-]+\.\w+$")) { Ui.Problem(owner, "Type Fido's Gmail address."); continue; }
+                    if (allowed.Count == 0) { Ui.Problem(owner, "Type at least one address you'll send from, so Fido knows which mail is yours."); continue; }
+                    Cursor.Current = Cursors.WaitCursor;
+                    try { using (var imap = new Imap(Gmail.Host, Gmail.Port)) { imap.Login(a, p); imap.Select("INBOX"); } }
+                    catch (Exception ex) { Cursor.Current = Cursors.Default; Ui.Problem(owner, "Gmail didn't accept that: " + ex.Message + " Check the address and the app password."); continue; }
+                    Cursor.Current = Cursors.Default;
+                    app.EmailAddress = a; app.EmailPassword = Secret.Protect(p); app.EmailFrom = allowed;
+                    Storage.SaveAppSettings(app);
+                    Ui.Info(owner, "Connected to " + a + ". Mail from " + string.Join(", ", allowed) + " will come into your journal. Fido checks every half hour, and Control Shift E checks now.");
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        public static void Disconnect(AppSettings app) { app.EmailAddress = null; app.EmailPassword = null; Storage.SaveAppSettings(app); }
+    }
+
+    /// <summary>Reads new mail in the background, then adds mail from the user's addresses as entries.</summary>
+    public class EmailSync
+    {
+        class Got { public long Uid; public MailMessage Mail; }
+        bool _running;
+
+        public void Run(MainForm form, AppSettings app, Journal journal, bool quiet)
+        {
+            if (_running || !EmailUi.Connected(app)) return;
+            _running = true;
+            string address = app.EmailAddress, password = Secret.Unprotect(app.EmailPassword);
+            if (!quiet) Speech.Say("Checking email.");
+            new Thread(() =>
+            {
+                var got = new List<Got>(); Exception failed = null;
+                try
+                {
+                    using (var imap = new Imap(Gmail.Host, Gmail.Port))
+                    {
+                        imap.Login(address, password);
+                        imap.Select("INBOX");
+                        foreach (var uid in imap.Unseen().Take(200)) got.Add(new Got { Uid = uid, Mail = Mime.Parse(imap.Fetch(uid)) });
+                    }
+                }
+                catch (Exception ex) { failed = ex; }
+                try { form.BeginInvoke((Action)(() => Arrived(form, app, journal, got, failed, quiet, address, password))); } catch { _running = false; }
+            }) { IsBackground = true }.Start();
+        }
+
+        void Arrived(MainForm form, AppSettings app, Journal journal, List<Got> got, Exception failed, bool quiet, string address, string password)
+        {
+            try
+            {
+                if (failed != null) { if (!quiet) Ui.Problem(form, "Fido couldn't check email: " + failed.Message); return; }
+                int entries = 0, toCheck = 0, skipped = 0;
+                foreach (var g in got)
+                {
+                    var m = g.Mail;
+                    string key = Gmail.Key(m);
+                    if (!Gmail.Allowed(m, app.EmailFrom)) { skipped++; continue; }
+                    if (journal.ImportedIds.Contains(key)) continue;
+                    var e = new Entry { When = m.Date, Text = Gmail.EntryText(m), Source = "email", Tags = new List<string> { "Email" } };
+                    bool hasAudio = false; int pics = 0;
+                    foreach (var a in m.Attachments)
+                    {
+                        try
+                        {
+                            string ext = Path.GetExtension(a.FileName ?? "");
+                            if (string.IsNullOrEmpty(ext)) ext = Mime.Extension(a.ContentType);
+                            string temp = Path.Combine(Path.GetTempPath(), "Fido " + Guid.NewGuid().ToString("N") + ext);
+                            File.WriteAllBytes(temp, a.Data);
+                            bool audio = Mime.IsAudio(a);
+                            e.Attachments.Add(Media.Add(form.JournalFile, form.Password, temp, audio ? (a.FileName ?? "Voice memo") : "Picture" + (++pics > 1 ? " " + pics : "")));
+                            File.Delete(temp);
+                            hasAudio |= audio;
+                        }
+                        catch { }
+                    }
+                    e.Fingerprint = Fingerprint.Of(e.When, e.Text);
+                    if (e.Text.Length == 0 && e.Attachments.Count == 0) { journal.ImportedIds.Add(key); continue; }
+                    if (hasAudio) { journal.Inbox.Add(e); toCheck++; } else { journal.Entries.Add(e); entries++; }
+                    journal.ImportedIds.Add(key);
+                }
+                if (entries + toCheck > 0) { form.Save(); form.RefillKeep(); }
+                // Mark what was read as read on Gmail, in the background.
+                var uids = got.Select(g => g.Uid).ToList();
+                if (uids.Count > 0)
+                    new Thread(() => { try { using (var imap = new Imap(Gmail.Host, Gmail.Port)) { imap.Login(address, password); imap.Select("INBOX"); foreach (var u in uids) imap.MarkRead(u); } } catch { } }) { IsBackground = true }.Start();
+                var words = new List<string>();
+                if (entries > 0) words.Add(DateText.Count(entries, "entry", "entries") + " from email added");
+                if (toCheck > 0) words.Add(DateText.Count(toCheck, "email with a voice memo is", "emails with voice memos are") + " waiting in the inbox, Control Shift I");
+                if (skipped > 0 && !quiet) words.Add(DateText.Count(skipped, "email", "emails") + " from other addresses skipped");
+                if (words.Count > 0) { if (entries + toCheck > 0) Sounds.Play(Sound.Saved); Speech.Say(string.Join(". ", words) + ".", false); }
+                else if (!quiet) Speech.Say("No new email.");
+            }
+            finally { _running = false; }
         }
     }
 

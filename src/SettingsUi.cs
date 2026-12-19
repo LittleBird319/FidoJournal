@@ -27,7 +27,8 @@ namespace Fido
         readonly CheckBox _mastoBookmarks = new CheckBox { Text = "Bring in my &bookmarks", AutoSize = true };
         readonly CheckBox _mastoFavorites = new CheckBox { Text = "Bring in my fa&vorites", AutoSize = true };
         readonly CheckBox _tgReminders = new CheckBox { Text = "Send my &reminders to Telegram too", AutoSize = true };
-        public bool TelegramChanged, MastodonConnected;
+        public bool TelegramChanged, MastodonConnected, EmailConnected;
+        readonly Label _emailNow = new Label { AutoSize = false };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
         readonly TextBox _fillerWords = new TextBox();
@@ -103,6 +104,11 @@ namespace Fido
             var tOff = new Button { Text = "Disconnect Tele&gram" };
             con.AddRow("", tOff); tOff.AccessibleName = "Disconnect Telegram";
             con.AddWide(_tgReminders);
+            con.AddWide(_emailNow);
+            var eConnect = new Button { Text = "Set up &email..." };
+            con.AddRow("", eConnect); eConnect.AccessibleName = "Set up email";
+            var eOff = new Button { Text = "Disconnect emai&l" };
+            con.AddRow("", eOff); eOff.AccessibleName = "Disconnect email";
             var bk = Page("Backups");
             bk.AddWide(_backups);
             bk.AddRow("Backup &folder (empty: a Backups folder beside the journal):", _backupFolder);
@@ -129,7 +135,10 @@ namespace Fido
             _mastoServer.Text = app.MastodonServer ?? "";
             _mastoBookmarks.Checked = !app.MastodonBookmarksOff; _mastoFavorites.Checked = !app.MastodonFavoritesOff;
             _tgReminders.Checked = !app.TelegramRemindersOff;
+            _emailNow.Width = RowLayout.TextWidth; _emailNow.Height = 22;
             ShowConnections();
+            eConnect.Click += (s, e) => { if (EmailUi.Connect(this, _app)) { EmailConnected = true; ShowConnections(); } };
+            eOff.Click += (s, e) => { if (Ui.YesNo(this, "Disconnect email? What's already in your journal stays.", false)) { EmailUi.Disconnect(_app); ShowConnections(); } };
             mConnect.Click += (s, e) => { if (MastodonUi.Connect(this, _app, _mastoServer.Text)) { MastodonConnected = true; ShowConnections(); } };
             mOff.Click += (s, e) => { if (Ui.YesNo(this, "Disconnect Mastodon? What's already in your journal stays.", false)) { MastodonUi.Disconnect(_app); ShowConnections(); } };
             tConnect.Click += (s, e) => { if (TelegramUi.Connect(this, _app)) { TelegramChanged = true; ShowConnections(); } };
@@ -171,6 +180,7 @@ namespace Fido
         void ShowConnections()
         {
             _mastoNow.Text = MastodonSync.Connected(_app) ? "Mastodon: connected as " + _app.MastodonAccount + "." : "Mastodon: not connected.";
+            _emailNow.Text = EmailUi.Connected(_app) ? "Email: reading " + _app.EmailAddress + ", taking mail from " + string.Join(", ", _app.EmailFrom) + "." : "Email: not set up.";
             _tgNow.Text = !TelegramUi.Connected(_app) ? "Telegram: not set up." : "Telegram: connected to " + _app.TelegramBotName + (_app.TelegramOwnerId != 0 ? ", taking messages from " + _app.TelegramOwnerName + "." : ". Send it a message from your phone to finish.");
         }
 

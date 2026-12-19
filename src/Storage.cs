@@ -80,6 +80,10 @@ namespace Fido
         [DataMember(Order = 44)] public long TelegramChatId;
         [DataMember(Order = 45)] public string TelegramOwnerName;
         [DataMember(Order = 46)] public bool TelegramRemindersOff;
+        // Email (Gmail).
+        [DataMember(Order = 47)] public string EmailAddress;
+        [DataMember(Order = 48)] public string EmailPassword;          // locked to this Windows account
+        [DataMember(Order = 49)] public List<string> EmailFrom = new List<string>();
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -306,6 +310,7 @@ namespace Fido
                     if (s.FillerWords == null) s.FillerWords = new List<string>();
                     if (s.SayAs == null) s.SayAs = new List<string>();
                     if (s.RecentEmoji == null) s.RecentEmoji = new List<string>();
+                    if (s.EmailFrom == null) s.EmailFrom = new List<string>();
                     if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
                     if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
                     if (s.NagMinutes <= 0) s.NagMinutes = 5;

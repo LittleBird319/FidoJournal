@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.0
+- Email: give Fido its own Gmail address (Settings, Connections, Set up email walks you through it). Mail you
+  send from your own addresses becomes an entry: the subject and your words, without signatures and quoted
+  old mail. Forwarded mail comes in with your note. Pictures are kept with the entry. Voice memos wait in the
+  inbox so you can check the words. Mail from anyone else is never added. Fido checks every half hour;
+  Ctrl+Shift+E checks now.
+
 What's new in 0.9
 - Mastodon: connect in Settings, Connections. Your bookmarks and favorites come into your journal as entries,
   with who posted them, the post, its pictures and their descriptions, and the link. The first time, you choose

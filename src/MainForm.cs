@@ -33,6 +33,7 @@ namespace Fido
         public string JournalFile { get { return _app.JournalFile; } }
         public string Password { get { return _password; } }
         readonly MastodonSync _mastodon = new MastodonSync();
+        readonly EmailSync _email = new EmailSync();
         TelegramListener _telegram;
         readonly System.Windows.Forms.Timer _syncTimer = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
         readonly NotifyIcon _tray = new NotifyIcon();
@@ -74,7 +75,7 @@ namespace Fido
             _list.DoubleClick += (s, e) => EditSelected();
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             _telegram = new TelegramListener(app, this);
-            _syncTimer.Tick += (s, e) => { if (_unlocked) _mastodon.Run(this, _app, _journal, true); };
+            _syncTimer.Tick += (s, e) => { if (_unlocked) { _mastodon.Run(this, _app, _journal, true); _email.Run(this, _app, _journal, true); } };
             SetUpTray();
         }
 
@@ -190,6 +191,7 @@ namespace Fido
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
+            Add("&Go", "Check &email now", Keys.Control | Keys.Shift | Keys.E, "Ctrl+Shift+E", () => { if (!EmailUi.Connected(_app)) Speech.Say("Email isn't set up. Set it up in Settings, Connections."); else _email.Run(this, _app, _journal, false); });
             Add("&Go", "Check Mastodon &now", Keys.Control | Keys.Shift | Keys.M, "Ctrl+Shift+M", () => { if (!MastodonSync.Connected(_app)) Speech.Say("Mastodon isn't connected. Connect it in Settings, Connections."); else _mastodon.Run(this, _app, _journal, false); });
             Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
             Add("&Go", "View &quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", ViewQuotes);
@@ -270,6 +272,7 @@ namespace Fido
             TakeIncoming();
             if (_journal.Inbox.Count > 0) Speech.Say(DateText.Count(_journal.Inbox.Count, "voice message is", "voice messages are") + " waiting to be checked. Control Shift I opens the inbox.", false);
             _mastodon.Run(this, _app, _journal, true);
+            _email.Run(this, _app, _journal, true);
             _syncTimer.Start();
         }
 
@@ -791,6 +794,7 @@ namespace Fido
                 var result = d.ShowDialog(this);
                 if (d.TelegramChanged) _telegram.Restart();
                 if (d.MastodonConnected) _mastodon.Run(this, _app, _journal, false);
+                if (d.EmailConnected) _email.Run(this, _app, _journal, false);
                 if (result != DialogResult.OK) return;
                 if (d.PasswordChange != null)
                 {
