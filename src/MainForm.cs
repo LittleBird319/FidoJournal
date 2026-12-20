@@ -138,7 +138,7 @@ namespace Fido
                 try { _tray.ShowBalloonTip(8000, "Fido", words, ToolTipIcon.Info); } catch { }
             }
             // Lock the journal again, so it asks for the password when it's opened.
-            if (_password != null && !_app.TrayOpensWithoutPassword) { _journal = new Journal(); _password = null; _unlocked = false; _shown.Clear(); _list.Items.Clear(); _view.Text = ""; }
+            if (_password != null && !_app.TrayOpensWithoutPassword) { StopLearning(false); _journal = new Journal(); _password = null; _unlocked = false; _shown.Clear(); _list.Items.Clear(); _view.Text = ""; }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -155,6 +155,7 @@ namespace Fido
         void ExitFully()
         {
             _exiting = true;
+            StopLearning(false);
             Brain.Stop();
             FidoVoice.Stop();
             _telegram.Stop();
@@ -198,6 +199,8 @@ namespace Fido
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
             Add("Fi&do", "&What do you think? (Fido's thoughts on this entry)", Keys.Control | Keys.T, "Ctrl+T", () => { var e = Selected; if (e != null) Think(e, true); });
             Add("Fi&do", "&Remove Fido's last thought from this entry", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
+            Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
+            Add("Fi&do", "Reply to &Fido (an entry written to Fido)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", () => NewEntry(false, true));
             Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
@@ -283,6 +286,7 @@ namespace Fido
             if (_journal.Inbox.Count > 0) Speech.Say(DateText.Count(_journal.Inbox.Count, "voice message is", "voice messages are") + " waiting to be checked. Control Shift I opens the inbox.", false);
             _mastodon.Run(this, _app, _journal, true);
             _email.Run(this, _app, _journal, true);
+            ResumeLearningSoon();
             _syncTimer.Start();
         }
 
@@ -526,9 +530,12 @@ namespace Fido
 
         void NewEntry() { NewEntry(false); }
 
-        void NewEntry(bool byVoice)
+        void NewEntry(bool byVoice) { NewEntry(byVoice, false); }
+
+        void NewEntry(bool byVoice, bool toFido)
         {
             var e = new Entry { When = DateText.ToMinute(DateTime.Now) };
+            if (toFido) { e.Tags.Add(Learn.ToFido); Speech.Say("Write to Fido: tell it what it got wrong, or anything you'd like it to know.", false); }
             using (var d = new EntryDialog(_journal, e, true, Context()) { StartRecordingWhenShown = byVoice })
             {
                 var r = d.ShowDialog(this);
@@ -589,23 +596,28 @@ namespace Fido
         /// </summary>
         void Think(Entry entry, bool asked)
         {
+            if (Learn.IsToFido(entry)) { if (!asked) AnsweredFido(); return; }
+            if (Learn.IsFidos(entry)) { if (asked) Speech.Say("That's Fido's own entry. To answer it, press Control Shift F."); return; }
             if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
             if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
             if (asked && !ThoughtsUi.Ensure(this, _app)) return;
             if (!_app.OpinionNoticeShown) { _app.OpinionNoticeShown = true; Storage.SaveAppSettings(_app); ThoughtsUi.ShowNotice(this); }
+            if (asked && _journal.Learning == null && _journal.Entries.Count(x => !Learn.IsFidos(x)) >= 5) OfferLearning(true);
             var related = Thoughts.Relevant(_journal, entry, 6);
             var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Wonders(entry.Text);
             if (!asked && !Thoughts.WorthOffering(related, wonders)) return;
             _thinking = true;
+            if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }
             if (asked) Speech.Say("Fido is thinking. This can take a little while.", false);
             string model = _app.BrainModel;
+            string known = Learn.Known(_journal);
             new System.Threading.Thread(() =>
             {
                 FidoNote note = null; Exception failed = null;
                 try
                 {
                     var lookups = wonders.Select(Brain.LookUp).ToList();
-                    var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now), System.Threading.CancellationToken.None);
+                    var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None);
                     note = Thoughts.Note(reply, lookups);
                 }
                 catch (Exception ex) { failed = ex; }
@@ -627,6 +639,185 @@ namespace Fido
                 }
                 catch { _thinking = false; }
             }) { IsBackground = true }.Start();
+        }
+
+        // ---- Fido reads the whole journal and writes what it's learned ----
+
+        System.Threading.Thread _learnThread;
+        volatile bool _learnStop;
+        System.Threading.CancellationTokenSource _learnCancel;
+        int _learnDone, _learnTotal, _learnSaid;
+        DateTime _learnStarted;
+
+        bool IsLearning { get { return _learnThread != null && _learnThread.IsAlive; } }
+
+        static string Duration(double minutes)
+        {
+            if (minutes < 2) return "a minute or two";
+            if (minutes < 90) return "about " + DateText.Count((int)Math.Round(minutes), "minute", "minutes");
+            return "about " + DateText.Count((int)Math.Round(minutes / 60), "hour", "hours");
+        }
+
+        double MinutesPerReading() { return _app.BrainModel == "qwen2.5-3b" ? 1.5 : 3.5; }
+
+        void OfferLearning(bool first)
+        {
+            var l = _journal.Learning;
+            if (l == null) { _journal.Learning = l = new Learning(); Save(); }
+            int unread = Learn.Unread(_journal).Count;
+            if (!first && unread == 0 && !l.Stale && l.Summary != null)
+            {
+                if (!Ui.YesNo(this, "Fido has read all of your journal and its entry about you is up to date. Write that entry again anyway?", false)) return;
+                l.Stale = true;
+            }
+            else if (unread > 0)
+            {
+                int readings = Learn.UnreadChunksGuess(_journal);
+                string what = l.Read.Count == 0
+                    ? "Would you like Fido to read your whole journal (" + DateText.Count(unread, "entry", "entries") + ") and write one entry about what it's learned about you? You can answer that entry to help Fido understand you better."
+                    : "Fido has " + DateText.Count(unread, "entry", "entries") + " it hasn't read yet. Read them and update the entry about what Fido has learned?";
+                int c = Ui.Choose(this, "Fido learns about you",
+                    what + " Fido reads on this computer, in the background, while you keep using Fido and your computer. If you close Fido, it carries on where it left off next time. " +
+                    "A rough guess: " + Duration(readings * MinutesPerReading() + 5) + ". Fido will say how it's going, and Control Shift L tells you how far along it is.",
+                    "Yes, start reading", "Not now");
+                if (c != 0) return;
+            }
+            StartLearning();
+            Speech.Say("Fido has started reading. It will let you know when it's done.", false);
+        }
+
+        void LearnCommand()
+        {
+            if (IsLearning)
+            {
+                int pct = _learnTotal == 0 ? 0 : Math.Min(99, _learnDone * 100 / _learnTotal);
+                string left = "";
+                if (_learnDone > 0 && _learnTotal > _learnDone) left = " " + Duration((DateTime.Now - _learnStarted).TotalMinutes / _learnDone * (_learnTotal - _learnDone) + 3) + " to go.";
+                int c = Ui.Choose(this, "Fido is reading", "Fido has read about " + pct + " percent of your journal." + left, "Keep reading", "Stop for now");
+                if (c == 1) { StopLearning(true); Speech.Say("Fido stopped reading. Control Shift L carries on from where it left off."); }
+                return;
+            }
+            if (!ThoughtsUi.Ensure(this, _app)) return;
+            if (_journal.Entries.Count(x => !Learn.IsFidos(x)) == 0) { Speech.Say("Your journal is empty, so there's nothing for Fido to read yet."); return; }
+            OfferLearning(false);
+        }
+
+        void StartLearning()
+        {
+            if (IsLearning || !_unlocked) return;
+            var l = _journal.Learning ?? (_journal.Learning = new Learning());
+            l.Running = true;
+            Save();
+            _learnTotal = Math.Max(1, Learn.UnreadChunksGuess(_journal) + 1); _learnDone = 0; _learnSaid = 0; _learnStarted = DateTime.Now; _learnStop = false;
+            var journal = _journal; string model = _app.BrainModel;
+            _learnThread = new System.Threading.Thread(() => LearnLoop(journal, model)) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal };
+            _learnThread.Start();
+        }
+
+        /// <summary>Stops reading. Remembered = true when the user stopped it (so it doesn't carry on by itself next time).</summary>
+        void StopLearning(bool remembered)
+        {
+            _learnStop = true;
+            if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }
+            if (remembered && _journal.Learning != null) { _journal.Learning.Running = false; Save(); }
+        }
+
+        void ResumeLearningSoon()
+        {
+            if (_journal.Learning == null || !_journal.Learning.Running || !Brain.Ready(_app.BrainModel)) return;
+            var t = new System.Windows.Forms.Timer { Interval = 60000 };
+            t.Tick += (s, e) => { t.Stop(); t.Dispose(); if (_unlocked && _journal.Learning != null && _journal.Learning.Running && !IsLearning) StartLearning(); };
+            t.Start();
+        }
+
+        /// <summary>True when the journal Fido is reading is still the one that's open (it isn't when the journal was locked).</summary>
+        bool StillOpen(Journal journal) { return !_learnStop && _unlocked && ReferenceEquals(journal, _journal) && journal.Learning != null; }
+
+        void LearnLoop(Journal journal, string model)
+        {
+            while (!_learnStop)
+            {
+                while (_thinking && !_learnStop) System.Threading.Thread.Sleep(500);
+                if (_learnStop) return;
+                LearnChunk chunk = null; List<LearnedPart> group = null; List<KeyValuePair<string, string>> prompt = null; int maxTokens = 450; bool open = false;
+                try
+                {
+                    Invoke((Action)(() =>
+                    {
+                        open = StillOpen(journal);
+                        if (!open) return;
+                        var l = journal.Learning;
+                        chunk = Learn.NextChunk(journal);
+                        if (chunk != null) { prompt = Learn.ReadPrompt(chunk); return; }
+                        group = Learn.ToCondense(l);
+                        if (group != null) { prompt = Learn.CondensePrompt(group); maxTokens = 700; return; }
+                        if (l.Stale || l.Summary == null) { prompt = Learn.SummaryPrompt(l, Learn.Answers(journal), DateTime.Now); maxTokens = 900; }
+                    }));
+                }
+                catch { return; }
+                if (!open) return;
+                if (prompt == null) { try { Invoke((Action)(() => { if (StillOpen(journal)) { journal.Learning.Running = false; Save(); } })); } catch { } return; }
+                string reply;
+                _learnCancel = new System.Threading.CancellationTokenSource();
+                try { reply = Brain.Ask(model, prompt, _learnCancel.Token, maxTokens); }
+                catch (OperationCanceledException) { continue; }
+                catch (Exception ex)
+                {
+                    if (_learnStop || _thinking) continue;
+                    try { BeginInvoke((Action)(() => Speech.Say("Fido had to stop reading your journal. " + ex.Message + " Control Shift L tries again.", false))); } catch { }
+                    return;
+                }
+                try
+                {
+                    Invoke((Action)(() =>
+                    {
+                        if (!StillOpen(journal)) return;
+                        var l = journal.Learning;
+                        if (chunk != null)
+                        {
+                            l.Parts.Add(new LearnedPart { From = chunk.From, To = chunk.To, Text = Learn.TidyNotes(reply), Entries = chunk.Ids.Count });
+                            l.Read.AddRange(chunk.Ids);
+                            l.Stale = true;
+                            Save();
+                            _learnDone++;
+                            int pct = Math.Min(99, _learnDone * 100 / _learnTotal);
+                            if (pct / 25 > _learnSaid && pct < 100) { _learnSaid = pct / 25; Speech.Say("Fido has read about " + (_learnSaid * 25) + " percent of your journal.", false); }
+                        }
+                        else if (group != null)
+                        {
+                            var merged = new LearnedPart { From = group.Min(p => p.From), To = group.Max(p => p.To), Text = Learn.TidyNotes(reply), Entries = group.Sum(p => p.Entries) };
+                            int at = l.Parts.IndexOf(group[0]);
+                            foreach (var p in group) l.Parts.Remove(p);
+                            l.Parts.Insert(Math.Max(0, Math.Min(at, l.Parts.Count)), merged);
+                            Save();
+                        }
+                        else
+                        {
+                            string summary = Learn.TidySummary(reply);
+                            if (summary.Length == 0) { l.Running = false; Save(); _learnStop = true; Speech.Say("Fido couldn't put into words what it learned. Control Shift L tries again.", false); return; }
+                            l.Summary = summary; l.SummaryWhen = DateTime.Now; l.Stale = false; l.Running = false;
+                            var e = new Entry { When = DateText.ToMinute(DateTime.Now), Text = Learn.EntryText(summary), Source = Learn.Source, Tags = new List<string> { "Fido" } };
+                            journal.Entries.Add(e);
+                            Save();
+                            Refill(Selected ?? e);
+                            Sounds.Play(Sound.Words);
+                            Speech.Say("Fido finished reading your journal and wrote an entry about what it has learned about you. It's your newest entry. To answer it, press Control Shift F.", false);
+                            _learnStop = true;
+                        }
+                    }));
+                }
+                catch { return; }
+            }
+        }
+
+        /// <summary>The user wrote to Fido: Fido uses it in its thoughts right away, and offers to update its entry about them.</summary>
+        void AnsweredFido()
+        {
+            if (_journal.Learning == null || _journal.Learning.Summary == null) { Speech.Say("Fido will remember what you told it.", false); return; }
+            _journal.Learning.Stale = true; Save();
+            if (IsLearning) { Speech.Say("Fido will remember, and use it when it finishes reading.", false); return; }
+            if (!Brain.Ready(_app.BrainModel)) return;
+            if (Ui.YesNo(this, "Fido will use what you told it in its thoughts right away. Update Fido's entry about what it has learned now, too? It takes a few minutes in the background.", true)) StartLearning();
         }
 
         void RemoveThought()

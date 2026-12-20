@@ -7,6 +7,19 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.3
+- Fido gets to know you: the first time you use Ctrl+T, Fido offers to read your whole journal and write one
+  entry, "What Fido has learned about you": the people and pets in your life, what you enjoy, your days, what's
+  gone well, what hasn't worked out, what's been on your mind, and a few questions it isn't sure about.
+  It reads in the background, at low priority, while you keep using Fido, and says how it's going. If you close
+  Fido, it carries on where it left off next time. Ctrl+Shift+L says how far along it is, lets you stop, or
+  starts it again (later, it reads only the entries it hasn't read yet).
+- Reply to Fido with Ctrl+Shift+F: write an entry to Fido to tell it what it got wrong or anything you'd like
+  it to know. Fido uses it in its thoughts right away (what you tell it directly always counts most), and offers
+  to update its entry about you. Fido's thoughts now use what it has learned about you.
+- What Fido has learned is kept inside your journal, so it's locked with your password like everything else.
+  When the journal locks, Fido stops reading.
+
 What's new in 1.2
 - Fido's thoughts (the talking diary): on an entry, Ctrl+T asks Fido what it thinks. Fido reads the entry and
   earlier entries like it, and shares an opinion as a friend would: for example, that something didn't go well

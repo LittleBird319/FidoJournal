@@ -117,6 +117,7 @@ static class CoreTests {
     fails += ConnectionTests.Run();
     fails += EmailTests.Run();
     fails += ThoughtTests.Run();
+    fails += LearnTests.Run();
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
   }

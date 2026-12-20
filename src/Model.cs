@@ -106,6 +106,8 @@ namespace Fido
         [DataMember(Order = 7)] public List<string> ImportedIds = new List<string>();
         /// <summary>Entries waiting to be checked before they're saved (voice messages from Telegram).</summary>
         [DataMember(Order = 8)] public List<Entry> Inbox = new List<Entry>();
+        /// <summary>What Fido has learned from reading the journal (null until it has been offered).</summary>
+        [DataMember(Order = 9)] public Learning Learning;
 
         public static readonly string[] BuiltInDoings = { "Playing a game", "Listening to music", "Reading a book", "Watching TV" };
         public const string Other = "Other";

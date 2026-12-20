@@ -52,7 +52,7 @@ namespace Fido
         {
             var query = Words(entry.Text + " " + entry.DoingText() + " " + entry.Feeling).Distinct().ToList();
             if (query.Count == 0) return new List<Related>();
-            var docs = j.Entries.Where(e => e != entry && e.Id != entry.Id && !string.IsNullOrWhiteSpace(e.Text) && e.When <= entry.When.AddMinutes(1)).ToList();
+            var docs = j.Entries.Where(e => e != entry && e.Id != entry.Id && !Learn.IsFidos(e) && !string.IsNullOrWhiteSpace(e.Text) && e.When <= entry.When.AddMinutes(1)).ToList();
             if (docs.Count == 0) return new List<Related>();
             var tf = docs.Select(d => Words(d.Text + " " + d.DoingText() + " " + d.Feeling).GroupBy(w => w).ToDictionary(g => g.Key, g => g.Count())).ToList();
             double avg = tf.Average(t => (double)t.Values.Sum());
@@ -110,11 +110,17 @@ namespace Fido
             "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
 
         /// <summary>The conversation Fido's brain is given: the rules, the entry, the earlier entries, and anything looked up.</summary>
-        public static List<KeyValuePair<string, string>> Prompt(Entry entry, List<Related> related, List<Lookup> lookups, DateTime now)
+        public static List<KeyValuePair<string, string>> Prompt(Entry entry, List<Related> related, List<Lookup> lookups, DateTime now, string known = null)
         {
             var sb = new StringBuilder();
             sb.AppendLine("Today is " + DateText.Date(now) + ".");
             sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(known))
+            {
+                sb.AppendLine("What you've learned about the user from their whole diary:");
+                sb.AppendLine(known);
+                sb.AppendLine();
+            }
             sb.AppendLine("The entry, written " + DateText.DateAndTime(entry.When) + ":");
             if (entry.DoingText().Length > 0) sb.AppendLine("Doing: " + entry.DoingText());
             if (!string.IsNullOrEmpty(entry.Feeling)) sb.AppendLine("Feeling: " + entry.Feeling);
@@ -163,7 +169,7 @@ namespace Fido
 
         public const string OpinionNotice =
             "About Fido's opinions\r\n\r\n" +
-            "Fido learns about you only from what you write in your journal. Based on that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
+            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can answer it with an entry to Fido (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
             "Fido is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and it should never be treated as one under any circumstances.\r\n\r\n" +
             "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
             "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +

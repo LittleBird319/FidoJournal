@@ -1,0 +1,51 @@
+using System; using System.Linq; using System.Collections.Generic; using Fido;
+static class LearnTests {
+  static int fails = 0;
+  static void Check(bool ok, string what){ Console.WriteLine((ok?"PASS ":"FAIL ")+what); if(!ok) fails++; }
+  public static int Run(){
+    var j = new Journal();
+    var start = new DateTime(2020,1,1,20,0,0);
+    for (int i = 0; i < 60; i++) j.Entries.Add(new Entry{ When=start.AddDays(i*7), Text="Week " + i + ". Walked Biscuit by the lake with Sam. " + new string('x', 400), Feeling = i % 2 == 0 ? "Happy" : "" });
+    j.Entries.Add(new Entry{ When=start.AddDays(3), Text="" });
+    var answer = new Entry{ When=new DateTime(2026,12,1), Text="Actually Sam is my cousin, not my brother.", Tags=new List<string>{"To Fido"} };
+    j.Entries.Add(answer);
+    j.Entries.Add(new Entry{ When=new DateTime(2026,12,2), Text="What Fido has learned about you...", Source=Learn.Source });
+    Check(Learn.Unread(j).Count == 60, "unread: everything except empty entries, Fido's own and answers to Fido");
+    Check(Learn.Unread(j)[0].When == start, "oldest first");
+    Check(Learn.UnreadChunksGuess(j) == 3, "about three readings: " + Learn.UnreadChunksGuess(j));
+    j.Learning = new Learning();
+    var c1 = Learn.NextChunk(j);
+    Check(c1.Text.Length <= Learn.ChunkChars && c1.Ids.Count > 10 && c1.From == start, "first reading fits: " + c1.Ids.Count + " entries, " + c1.Text.Length + " letters");
+    Check(c1.Text.StartsWith("Wednesday, January 1, 2020 (feeling happy): Week 0."), "entry line: " + c1.Text.Substring(0, 60));
+    int n = 0; var seen = new HashSet<string>();
+    for (var c = Learn.NextChunk(j); c != null; c = Learn.NextChunk(j)) { n++; foreach (var id in c.Ids) seen.Add(id); j.Learning.Read.AddRange(c.Ids); j.Learning.Parts.Add(new LearnedPart{ From=c.From, To=c.To, Text=new string('n', 5000), Entries=c.Ids.Count }); if (n > 10) break; }
+    Check(seen.Count == 60 && n <= 4, "every entry read exactly once, in " + n + " readings");
+    Check(Learn.NextChunk(j) == null, "nothing left to read");
+    var huge = new Entry{ When=start.AddYears(5), Text=new string('y', 30000) }; j.Entries.Add(huge);
+    var ch = Learn.NextChunk(j); Check(ch.Ids.Count == 1 && ch.Text.Length < Learn.ChunkChars, "a very long entry is read on its own, shortened");
+    j.Learning.Read.Add(huge.Id);
+    var g = Learn.ToCondense(j.Learning);
+    Check(g != null && g.Count == 2, "notes too long to combine: the first ones are condensed: " + (g == null ? 0 : g.Count));
+    j.Learning.Parts = new List<LearnedPart>{ new LearnedPart{ Text="- short" }, new LearnedPart{ Text="- short too" } };
+    Check(Learn.ToCondense(j.Learning) == null, "short notes need no condensing");
+    var ans = Learn.Answers(j);
+    Check(ans.Count == 1 && ans[0] == answer, "answers to Fido found");
+    var sp = Learn.SummaryPrompt(j.Learning, ans, new DateTime(2026,12,19));
+    Check(sp[0].Value.Contains("Things I'm not sure about") && sp[0].Value.Contains("never give advice") && sp[1].Value.Contains("Sam is my cousin"), "summary prompt has the rules and the answers");
+    Check(Learn.ReadPrompt(c1)[0].Value.Contains("Never diagnose"), "reading never diagnoses");
+    Check(Learn.TidyNotes("Here are my notes:\n**People:**\n* You walk Biscuit often.\n2. Sam is family.") == "- You walk Biscuit often.\n- Sam is family.", "notes tidied: [" + Learn.TidyNotes("Here are my notes:\n**People:**\n* You walk Biscuit often.\n2. Sam is family.") + "]");
+    Check(Learn.TidySummary("## People and pets\n**Biscuit** is your dog.\n\n\n\n- What you enjoy") == "People and pets\nBiscuit is your dog.\n\nWhat you enjoy", "summary tidied");
+    Check(Learn.EntryText("Hi.").StartsWith("What Fido has learned about you\n\nHi.") && Learn.EntryText("Hi.").Contains("Ctrl+Shift+F"), "Fido's entry says how to answer");
+    j.Learning.Summary = "You love the lake.";
+    var known = Learn.Known(j);
+    Check(known.Contains("You love the lake.") && known.Contains("cousin"), "Fido's thoughts know the summary and the answers");
+    var p = Thoughts.Prompt(new Entry{ When=DateTime.Now, Text="Lake today." }, new List<Related>(), new List<Lookup>(), DateTime.Now, known);
+    Check(p[1].Value.Contains("What you've learned about the user") && p[1].Value.Contains("You love the lake."), "the thought prompt includes it");
+    Check(!Thoughts.Relevant(j, new Entry{ When=DateTime.Now, Text="What Fido has learned about you" }, 5).Any(r => Learn.IsFidos(r.Entry)), "Fido's own entry is never brought up as a past entry");
+    var back = Storage.Decode(Storage.Encode(j, null), null);
+    Check(back.Learning != null && back.Learning.Read.Count == j.Learning.Read.Count && back.Learning.Summary == "You love the lake.", "what Fido learned is saved in the journal");
+    var old = Storage.Decode(Storage.Encode(new Journal(), null), null); Check(old.Learning == null, "a journal Fido hasn't read has nothing learned");
+    Check(Brain.RequestJson(sp, 900).Replace(" ","").Contains("\"max_tokens\":900"), "longer answers allowed for the summary");
+    return fails;
+  }
+}

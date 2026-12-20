@@ -161,6 +161,7 @@ namespace Fido
                 if (j.Dictionary == null) j.Dictionary = new List<string>();
                 if (j.ImportedIds == null) j.ImportedIds = new List<string>();
                 if (j.Inbox == null) j.Inbox = new List<Entry>();
+                if (j.Learning != null) j.Learning.Tidy();
                 foreach (var e in j.Inbox) { if (e.Attachments == null) e.Attachments = new List<Attachment>(); if (e.Tags == null) e.Tags = new List<string>(); if (e.QuoteIds == null) e.QuoteIds = new List<string>(); }
                 foreach (var e in j.Entries)
                 {

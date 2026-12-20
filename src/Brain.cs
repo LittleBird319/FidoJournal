@@ -150,12 +150,13 @@ namespace Fido
             Stop();
             _port = FreePort();
             int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
-            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 4096 -t " + threads)
+            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads)
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = EngineFolder, RedirectStandardOutput = true, RedirectStandardError = true };
             _server = new Process { StartInfo = psi };
             _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { };
             _server.Start();
             _server.BeginOutputReadLine(); _server.BeginErrorReadLine();
+            try { _server.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
             _loaded = id;
             var until = DateTime.Now.AddMinutes(4);
             while (DateTime.Now < until)
@@ -175,26 +176,35 @@ namespace Fido
         }
 
         /// <summary>Asks the brain. Returns its reply. Runs on the calling thread; can take a while.</summary>
-        public static string Ask(string id, List<KeyValuePair<string, string>> messages, CancellationToken cancel)
+        public static string Ask(string id, List<KeyValuePair<string, string>> messages, CancellationToken cancel) { return Ask(id, messages, cancel, 320); }
+
+        public static string Ask(string id, List<KeyValuePair<string, string>> messages, CancellationToken cancel, int maxTokens)
         {
             lock (Gate)
             {
                 EnsureRunning(id, cancel);
                 _lastUsed = DateTime.Now;
-                var body = Encoding.UTF8.GetBytes(RequestJson(messages));
+                var body = Encoding.UTF8.GetBytes(RequestJson(messages, maxTokens));
                 var http = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/v1/chat/completions");
                 http.Method = "POST"; http.ContentType = "application/json"; http.Timeout = 10 * 60 * 1000; http.ReadWriteTimeout = 10 * 60 * 1000;
+                using (cancel.Register(() => { try { http.Abort(); } catch { } }))
+                {
                 using (var s = http.GetRequestStream()) s.Write(body, 0, body.Length);
                 string json;
+                try
+                {
                 using (var resp = http.GetResponse()) using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) json = r.ReadToEnd();
+                }
+                catch (WebException) when (cancel.IsCancellationRequested) { throw new OperationCanceledException(); }
                 _lastUsed = DateTime.Now;
                 return ReplyFrom(json);
+                }
             }
         }
 
-        public static string RequestJson(List<KeyValuePair<string, string>> messages)
+        public static string RequestJson(List<KeyValuePair<string, string>> messages, int maxTokens = 320)
         {
-            return Storage.ToJson(new ChatRequest { Messages = messages.Select(m => new ChatMessage { Role = m.Key, Content = m.Value }).ToList() });
+            return Storage.ToJson(new ChatRequest { MaxTokens = maxTokens, Messages = messages.Select(m => new ChatMessage { Role = m.Key, Content = m.Value }).ToList() });
         }
 
         public static string ReplyFrom(string json)
