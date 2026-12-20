@@ -43,7 +43,11 @@ namespace Fido
         public const string Source = "fido-learned";
         public const string ToFido = "To Fido";
         public const string Title = "What Fido has learned about you";
-        public const int ChunkChars = 12000;
+        /// <summary>How much Fido reads at once: big bites mean fewer notes to write, which is most of the time.</summary>
+        public const int ChunkChars = 20000;
+        /// <summary>How much of its notes Fido combines at once (leaving room in the brain for the user's answers).</summary>
+        public const int NotesChars = 14000;
+        public const int NotesTokens = 220;
 
         public static bool IsFidos(Entry e) { return e.Source == Source; }
         public static bool IsToFido(Entry e) { return e.Tags.Any(t => string.Equals(t, ToFido, StringComparison.OrdinalIgnoreCase)); }
@@ -87,6 +91,21 @@ namespace Fido
             return c;
         }
 
+        /// <summary>A rough guess at the minutes left, before Fido has timed itself.</summary>
+        public static double MinutesGuess(Journal j, bool quicker)
+        {
+            long chars = Unread(j).Sum(e => (long)Math.Min(ChunkChars / 2, (e.Text ?? "").Length + 60));
+            int readings = (int)Math.Ceiling(chars / (double)ChunkChars);
+            return quicker ? chars / 12000.0 * 0.6 + readings * 0.35 : chars / 12000.0 * 1.6 + readings * 0.8;
+        }
+
+        /// <summary>How much of the journal Fido has read, as a percent.</summary>
+        public static int PercentRead(Journal j)
+        {
+            int read = j.Learning == null ? 0 : j.Learning.Read.Count, unread = Unread(j).Count;
+            return read + unread == 0 ? 100 : read * 100 / (read + unread);
+        }
+
         public static int UnreadChunksGuess(Journal j)
         {
             long chars = Unread(j).Sum(e => (long)Math.Min(ChunkChars / 2, (e.Text ?? "").Length + 60));
@@ -96,11 +115,11 @@ namespace Fido
         /// <summary>Consecutive parts that together are too long to combine at once, to be condensed into one. Null when everything fits.</summary>
         public static List<LearnedPart> ToCondense(Learning l)
         {
-            if (l.Parts.Sum(p => p.Text.Length) <= ChunkChars) return null;
+            if (l.Parts.Sum(p => p.Text.Length) <= NotesChars) return null;
             var group = new List<LearnedPart>(); int len = 0;
             foreach (var p in l.Parts.OrderBy(p => p.From))
             {
-                if (group.Count >= 2 && len + p.Text.Length > ChunkChars) break;
+                if (group.Count >= 2 && len + p.Text.Length > NotesChars) break;
                 group.Add(p); len += p.Text.Length;
             }
             return group.Count >= 2 ? group : null;
@@ -125,7 +144,7 @@ namespace Fido
 
         public const string ReadRules =
             "You are Fido, a private diary, reading a stretch of your owner's diary entries to get to know them. " + Never +
-            "Write short notes about the writer, as plain lines that start with a dash, at most 15 lines. Note: the people and pets in their life and who they are to them; what they enjoy and dislike; routines and things they do often; goals and plans; " +
+            "Write short notes about the writer, as short plain lines that start with a dash, at most 8 lines, only what matters most. Note: the people and pets in their life and who they are to them; what they enjoy and dislike; routines and things they do often; goals and plans; " +
             "things that went well, and things that went badly or backfired (with the date or year); and what was on their mind. Use the names the diary uses. Call the writer \"you\".";
 
         public const string CondenseRules =

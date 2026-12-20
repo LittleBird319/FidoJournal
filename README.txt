@@ -7,6 +7,15 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.4
+- Fido reads your journal faster: it reads bigger stretches at a time and keeps its notes shorter. Anything it
+  already read is kept, so it carries on where it left off.
+- Ctrl+Shift+L gives a better estimate of the time left, based on how fast Fido has really been reading.
+- If the computer goes to sleep or the brain stops while Fido is reading, Fido tries again by itself, and
+  carries on when the computer wakes up.
+- While Fido reads and the laptop is plugged in, the computer doesn't go to sleep by itself (the screen still
+  can). On battery, Windows decides as usual.
+
 What's new in 1.3
 - Fido gets to know you: the first time you use Ctrl+T, Fido offers to read your whole journal and write one
   entry, "What Fido has learned about you": the people and pets in your life, what you enjoy, your days, what's

@@ -150,7 +150,7 @@ namespace Fido
             Stop();
             _port = FreePort();
             int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
-            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads)
+            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 12288 -np 1 -t " + threads)
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = EngineFolder, RedirectStandardOutput = true, RedirectStandardError = true };
             _server = new Process { StartInfo = psi };
             _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { };

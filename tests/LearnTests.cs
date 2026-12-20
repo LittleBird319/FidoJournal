@@ -12,7 +12,7 @@ static class LearnTests {
     j.Entries.Add(new Entry{ When=new DateTime(2026,12,2), Text="What Fido has learned about you...", Source=Learn.Source });
     Check(Learn.Unread(j).Count == 60, "unread: everything except empty entries, Fido's own and answers to Fido");
     Check(Learn.Unread(j)[0].When == start, "oldest first");
-    Check(Learn.UnreadChunksGuess(j) == 3, "about three readings: " + Learn.UnreadChunksGuess(j));
+    Check(Learn.UnreadChunksGuess(j) == 2, "about two readings (big bites): " + Learn.UnreadChunksGuess(j));
     j.Learning = new Learning();
     var c1 = Learn.NextChunk(j);
     Check(c1.Text.Length <= Learn.ChunkChars && c1.Ids.Count > 10 && c1.From == start, "first reading fits: " + c1.Ids.Count + " entries, " + c1.Text.Length + " letters");
@@ -24,8 +24,12 @@ static class LearnTests {
     var huge = new Entry{ When=start.AddYears(5), Text=new string('y', 30000) }; j.Entries.Add(huge);
     var ch = Learn.NextChunk(j); Check(ch.Ids.Count == 1 && ch.Text.Length < Learn.ChunkChars, "a very long entry is read on its own, shortened");
     j.Learning.Read.Add(huge.Id);
+    j.Learning.Parts = Enumerable.Range(0, 4).Select(i => new LearnedPart{ From = start.AddYears(i), Text = new string('n', 5000) }).ToList();
     var g = Learn.ToCondense(j.Learning);
-    Check(g != null && g.Count == 2, "notes too long to combine: the first ones are condensed: " + (g == null ? 0 : g.Count));
+    Check(g != null && g.Count == 2 && g[0].From == start, "notes too long to combine: the oldest ones are condensed: " + (g == null ? 0 : g.Count));
+    Check(Learn.PercentRead(j) == 100, "all read: 100 percent");
+    Check(Learn.ReadPrompt(c1)[0].Value.Contains("at most 8 lines"), "short notes asked for");
+    Check(Learn.MinutesGuess(new Journal(), false) == 0, "nothing to read: no time");
     j.Learning.Parts = new List<LearnedPart>{ new LearnedPart{ Text="- short" }, new LearnedPart{ Text="- short too" } };
     Check(Learn.ToCondense(j.Learning) == null, "short notes need no condensing");
     var ans = Learn.Answers(j);

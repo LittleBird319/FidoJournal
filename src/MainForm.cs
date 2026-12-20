@@ -78,6 +78,7 @@ namespace Fido
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             _telegram = new TelegramListener(app, this);
             FidoVoice.VoiceName = app.FidoVoiceName;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) try { BeginInvoke((Action)ResumeLearningSoon); } catch { } };
             _idleTimer.Tick += (s, e) => { if (!_thinking) Brain.StopIfIdle(TimeSpan.FromMinutes(15)); };
             _idleTimer.Start();
             _syncTimer.Tick += (s, e) => { if (_unlocked) { _mastodon.Run(this, _app, _journal, true); _email.Run(this, _app, _journal, true); } };
@@ -646,7 +647,31 @@ namespace Fido
         System.Threading.Thread _learnThread;
         volatile bool _learnStop;
         System.Threading.CancellationTokenSource _learnCancel;
-        int _learnDone, _learnTotal, _learnSaid;
+        int _learnDone, _learnSaid, _learnFailures;
+        static int RetrySeconds = 30;
+        long _learnCharsRead;
+
+        /// <summary>Minutes left: from how fast Fido has really been reading, once it has read a couple of times; a guess before that.</summary>
+        double MinutesLeft()
+        {
+            long unreadChars = Learn.Unread(_journal).Sum(e => (long)Math.Min(Learn.ChunkChars / 2, (e.Text ?? "").Length + 60));
+            if (_learnDone >= 2 && _learnCharsRead > 0) return (DateTime.Now - _learnStarted).TotalMinutes / _learnCharsRead * unreadChars;
+            return Learn.MinutesGuess(_journal, _app.BrainModel == "qwen2.5-3b");
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+
+        /// <summary>While Fido reads and the laptop is plugged in, the computer doesn't go to sleep by itself (the screen still can).</summary>
+        void KeepAwake(bool on)
+        {
+            try
+            {
+                const uint Continuous = 0x80000000, SystemRequired = 0x1;
+                if (on && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online) SetThreadExecutionState(Continuous | SystemRequired);
+                else SetThreadExecutionState(Continuous);
+            }
+            catch { }
+        }
         DateTime _learnStarted;
 
         bool IsLearning { get { return _learnThread != null && _learnThread.IsAlive; } }
@@ -658,7 +683,6 @@ namespace Fido
             return "about " + DateText.Count((int)Math.Round(minutes / 60), "hour", "hours");
         }
 
-        double MinutesPerReading() { return _app.BrainModel == "qwen2.5-3b" ? 1.5 : 3.5; }
 
         void OfferLearning(bool first)
         {
@@ -672,13 +696,12 @@ namespace Fido
             }
             else if (unread > 0)
             {
-                int readings = Learn.UnreadChunksGuess(_journal);
                 string what = l.Read.Count == 0
                     ? "Would you like Fido to read your whole journal (" + DateText.Count(unread, "entry", "entries") + ") and write one entry about what it's learned about you? You can answer that entry to help Fido understand you better."
                     : "Fido has " + DateText.Count(unread, "entry", "entries") + " it hasn't read yet. Read them and update the entry about what Fido has learned?";
                 int c = Ui.Choose(this, "Fido learns about you",
                     what + " Fido reads on this computer, in the background, while you keep using Fido and your computer. If you close Fido, it carries on where it left off next time. " +
-                    "A rough guess: " + Duration(readings * MinutesPerReading() + 5) + ". Fido will say how it's going, and Control Shift L tells you how far along it is.",
+                    "A rough guess: " + Duration(Learn.MinutesGuess(_journal, _app.BrainModel == "qwen2.5-3b") + 5) + ", and Fido gives a better one once it has read for a while. Fido will say how it's going, and Control Shift L tells you how far along it is.",
                     "Yes, start reading", "Not now");
                 if (c != 0) return;
             }
@@ -690,9 +713,8 @@ namespace Fido
         {
             if (IsLearning)
             {
-                int pct = _learnTotal == 0 ? 0 : Math.Min(99, _learnDone * 100 / _learnTotal);
-                string left = "";
-                if (_learnDone > 0 && _learnTotal > _learnDone) left = " " + Duration((DateTime.Now - _learnStarted).TotalMinutes / _learnDone * (_learnTotal - _learnDone) + 3) + " to go.";
+                int pct = Math.Min(99, Learn.PercentRead(_journal));
+                string left = " " + Duration(MinutesLeft() + 3) + " to go" + (_learnDone >= 2 ? "." : ", but that's a rough guess until Fido has read for a while.");
                 int c = Ui.Choose(this, "Fido is reading", "Fido has read about " + pct + " percent of your journal." + left, "Keep reading", "Stop for now");
                 if (c == 1) { StopLearning(true); Speech.Say("Fido stopped reading. Control Shift L carries on from where it left off."); }
                 return;
@@ -708,7 +730,9 @@ namespace Fido
             var l = _journal.Learning ?? (_journal.Learning = new Learning());
             l.Running = true;
             Save();
-            _learnTotal = Math.Max(1, Learn.UnreadChunksGuess(_journal) + 1); _learnDone = 0; _learnSaid = 0; _learnStarted = DateTime.Now; _learnStop = false;
+            _learnDone = 0; _learnSaid = Learn.PercentRead(_journal) / 25; _learnStarted = DateTime.Now; _learnStop = false;
+            _learnCharsRead = 0;
+            KeepAwake(true);
             var journal = _journal; string model = _app.BrainModel;
             _learnThread = new System.Threading.Thread(() => LearnLoop(journal, model)) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal };
             _learnThread.Start();
@@ -719,6 +743,7 @@ namespace Fido
         {
             _learnStop = true;
             if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }
+            KeepAwake(false);
             if (remembered && _journal.Learning != null) { _journal.Learning.Running = false; Save(); }
         }
 
@@ -739,7 +764,7 @@ namespace Fido
             {
                 while (_thinking && !_learnStop) System.Threading.Thread.Sleep(500);
                 if (_learnStop) return;
-                LearnChunk chunk = null; List<LearnedPart> group = null; List<KeyValuePair<string, string>> prompt = null; int maxTokens = 450; bool open = false;
+                LearnChunk chunk = null; List<LearnedPart> group = null; List<KeyValuePair<string, string>> prompt = null; int maxTokens = Learn.NotesTokens; bool open = false;
                 try
                 {
                     Invoke((Action)(() =>
@@ -756,7 +781,7 @@ namespace Fido
                 }
                 catch { return; }
                 if (!open) return;
-                if (prompt == null) { try { Invoke((Action)(() => { if (StillOpen(journal)) { journal.Learning.Running = false; Save(); } })); } catch { } return; }
+                if (prompt == null) { try { Invoke((Action)(() => { KeepAwake(false); if (StillOpen(journal)) { journal.Learning.Running = false; Save(); } })); } catch { } return; }
                 string reply;
                 _learnCancel = new System.Threading.CancellationTokenSource();
                 try { reply = Brain.Ask(model, prompt, _learnCancel.Token, maxTokens); }
@@ -764,9 +789,16 @@ namespace Fido
                 catch (Exception ex)
                 {
                     if (_learnStop || _thinking) continue;
-                    try { BeginInvoke((Action)(() => Speech.Say("Fido had to stop reading your journal. " + ex.Message + " Control Shift L tries again.", false))); } catch { }
+                    // Often the computer slept, or the brain stopped: wait a little and try again (the brain restarts itself).
+                    if (++_learnFailures <= 6)
+                    {
+                        for (int w = 0; w < RetrySeconds * _learnFailures && !_learnStop; w++) System.Threading.Thread.Sleep(1000);
+                        continue;
+                    }
+                    try { BeginInvoke((Action)(() => { KeepAwake(false); Speech.Say("Fido had to stop reading your journal. " + ex.Message + " Control Shift L tries again.", false); })); } catch { }
                     return;
                 }
+                _learnFailures = 0;
                 try
                 {
                     Invoke((Action)(() =>
@@ -779,8 +811,8 @@ namespace Fido
                             l.Read.AddRange(chunk.Ids);
                             l.Stale = true;
                             Save();
-                            _learnDone++;
-                            int pct = Math.Min(99, _learnDone * 100 / _learnTotal);
+                            _learnDone++; _learnCharsRead += chunk.Text.Length;
+                            int pct = Math.Min(99, Learn.PercentRead(journal));
                             if (pct / 25 > _learnSaid && pct < 100) { _learnSaid = pct / 25; Speech.Say("Fido has read about " + (_learnSaid * 25) + " percent of your journal.", false); }
                         }
                         else if (group != null)
@@ -801,6 +833,7 @@ namespace Fido
                             Save();
                             Refill(Selected ?? e);
                             Sounds.Play(Sound.Words);
+                            KeepAwake(false);
                             Speech.Say("Fido finished reading your journal and wrote an entry about what it has learned about you. It's your newest entry. To answer it, press Control Shift F.", false);
                             _learnStop = true;
                         }
