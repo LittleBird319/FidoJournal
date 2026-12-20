@@ -72,6 +72,31 @@ static class LearnTests {
     fe.FidoNotes.Add(new FidoNote{ When=new DateTime(2026,12,6,8,0,0), Text="Actually Sam moved.", FromUser=true });
     Check(Thoughts.Prompt(fe, new List<Related>(), new List<Lookup>(), DateTime.Now)[1].Value.Contains("The user just replied to you. Answer what they said."), "Fido is asked to answer a reply");
     Check(Learn.Answers(tj).Count == 3 && Learn.Answers(tj)[0].Text == "Actually Sam moved.", "replies in the thread count as what the user told Fido, newest first");
+    // Links in every part of an entry, and in more than one way of writing them.
+    var li = Links.In("Read https://en.wikipedia.org/wiki/Cat_(band). Also (https://b.org/x?y=1), www.example.com/a, example.org, and mail me at jo@example.com or see notes.txt and Dr.Smith.");
+    Check(li.SequenceEqual(new[]{ "https://en.wikipedia.org/wiki/Cat_(band)", "https://b.org/x?y=1", "www.example.com/a", "example.org" }), "links found: " + string.Join(" | ", li));
+    Check(Links.Address("www.example.com/a") == "https://www.example.com/a" && Links.Address("http://x.org") == "http://x.org", "addresses made openable");
+    var le = new Entry{ When=DateTime.Now, Text="Save for later: https://saved.example.net/page" };
+    le.FidoNotes.Add(new FidoNote{ When=DateTime.Now, Text="That's about cats.", Sources=new List<string>{ "Wikipedia, Cat: https://en.wikipedia.org/wiki/Cat" } });
+    le.FidoNotes.Add(new FidoNote{ When=DateTime.Now.AddMinutes(1), Text="Also see mysite.com/me", FromUser=true });
+    var ll = Links.InEntry(le, new Journal());
+    Check(ll.Count == 3 && ll[0] == "https://saved.example.net/page" && ll.Contains("https://en.wikipedia.org/wiki/Cat") && ll.Contains("mysite.com/me"), "links in the entry, Fido's sources and your replies: " + string.Join(" | ", ll));
+    // Moving an entry into a conversation by hand.
+    var mj = new Journal();
+    var host = new Entry{ When=new DateTime(2026,12,2,9,0,0), Text="Host entry" };
+    var lone = new Entry{ When=new DateTime(2026,12,3,10,0,0), Text="  A reply that stood alone.  ", Feeling="Happy" };
+    var withAtt = new Entry{ When=new DateTime(2026,12,4,10,0,0), Text="Has a recording", Attachments=new List<Attachment>{ new Attachment() } };
+    var withQuote = new Entry{ When=new DateTime(2026,12,5,10,0,0), Text="Has a quote", QuoteIds=new List<string>{ "q" } };
+    var fidos = new Entry{ When=new DateTime(2026,12,6,10,0,0), Text="Summary", Source=Learn.Source };
+    mj.Entries.AddRange(new[]{ host, lone, withAtt, withQuote, fidos });
+    Check(Thoughts.CannotMove(withAtt) != null && Thoughts.CannotMove(withQuote) != null && Thoughts.CannotMove(fidos) != null && Thoughts.CannotMove(new Entry()) != null && Thoughts.CannotMove(lone) == null, "entries that would lose something can't move");
+    Check(Thoughts.MoveIntoThread(mj, lone, lone, false) != null && Thoughts.MoveIntoThread(mj, withAtt, host, false) != null && mj.Entries.Count == 5, "refusals change nothing");
+    Check(Thoughts.LeftBehind(lone) == "how you were feeling", "says what stays behind");
+    Check(Thoughts.MoveIntoThread(mj, lone, host, false) == null && !mj.Entries.Contains(lone) && host.FidoNotes.Count == 1, "moved into the conversation");
+    Check(host.FidoNotes[0].FromUser && host.FidoNotes[0].Text == "A reply that stood alone." && host.FidoNotes[0].When == lone.When, "keeps its words, date and time, as your reply");
+    var fi2 = new Entry{ When=new DateTime(2026,12,7,9,0,0), Text="Said by Fido" }; mj.Entries.Add(fi2);
+    Thoughts.MoveIntoThread(mj, fi2, host, true);
+    Check(!host.FidoNotes.Last().FromUser, "can be moved in as Fido's thought");
     var rt = Storage.Decode(Storage.Encode(tj, null), null);
     Check(rt.Entries.First(e => Learn.IsFidos(e)).FidoNotes.Count(m => m.FromUser) == 2, "who wrote each message is saved");
     return fails;

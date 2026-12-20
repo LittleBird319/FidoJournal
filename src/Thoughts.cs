@@ -172,6 +172,44 @@ namespace Fido
             return note;
         }
 
+        /// <summary>Why an entry can't be moved into a conversation, or null when it can.</summary>
+        public static string CannotMove(Entry e)
+        {
+            if (Learn.IsFidos(e)) return "That's Fido's own entry, so it can't be moved into a conversation.";
+            if (string.IsNullOrWhiteSpace(e.Text)) return "That entry has no words to move.";
+            if (e.Attachments.Count > 0) return "That entry has an attachment, and a conversation can't hold attachments, so moving it would lose them. Take the attachment off first, or leave it as it is.";
+            if (e.QuoteIds.Count > 0) return "That entry has a quote attached, and a conversation can't hold quotes. Take the quote off first, or leave it as it is.";
+            return null;
+        }
+
+        /// <summary>Details of an entry that would be left behind when it moves (feeling, what you were doing, music, tags, weather).</summary>
+        public static string LeftBehind(Entry e)
+        {
+            var l = new List<string>();
+            if (!string.IsNullOrEmpty(e.Feeling)) l.Add("how you were feeling");
+            if (e.DoingText().Length > 0) l.Add("what you were doing");
+            if (e.MusicText().Length > 0) l.Add("the music");
+            if (!string.IsNullOrEmpty(e.Weather)) l.Add("the weather");
+            if (e.Tags.Count > 0) l.Add("the tags");
+            return string.Join(", ", l);
+        }
+
+        /// <summary>
+        /// Moves an entry into the conversation under another entry: its words become a message with the entry's own date
+        /// and time, and any conversation it had comes along. The moved entry is removed. Returns why not, or null when done.
+        /// </summary>
+        public static string MoveIntoThread(Journal j, Entry source, Entry target, bool fromFido)
+        {
+            if (ReferenceEquals(source, target)) return "An entry can't be moved into itself.";
+            string why = CannotMove(source);
+            if (why != null) return why;
+            if (target.FidoNotes == null) target.FidoNotes = new List<FidoNote>();
+            target.FidoNotes.Add(new FidoNote { When = source.When, Text = source.Text.Trim(), FromUser = !fromFido });
+            target.FidoNotes.AddRange(source.FidoNotes);
+            j.Entries.Remove(source);
+            return null;
+        }
+
         /// <summary>The conversation under an entry, oldest first.</summary>
         public static List<FidoNote> Thread(Entry e)
         {

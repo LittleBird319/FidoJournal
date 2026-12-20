@@ -261,6 +261,24 @@ namespace Fido
             }
         }
 
+        /// <summary>Choose one from a list (any length). Returns its position, or -1 if the user cancels.</summary>
+        public static int Pick(IWin32Window owner, string title, string label, List<string> items)
+        {
+            if (TestChoices != null && TestChoices.Count > 0) return TestChoices.Dequeue();
+            using (var d = new DialogForm(title))
+            {
+                var list = new ListBox { Size = new Size(DialogForm.TextWidth, 200), IntegralHeight = false };
+                foreach (var i in items) list.Items.Add(i);
+                list.SelectedIndex = 0;
+                d.AddRow(label, list);
+                d.AddButton("OK", DialogResult.OK);
+                d.AddButton("Cancel", DialogResult.Cancel);
+                list.DoubleClick += (s, e) => d.DialogResult = DialogResult.OK;
+                d.Shown += (s, e) => list.Focus();
+                return d.ShowDialog(owner) == DialogResult.OK ? list.SelectedIndex : -1;
+            }
+        }
+
         /// <summary>Asks for a password. Returns null if the user cancels.</summary>
         public static string AskPassword(IWin32Window owner, string title, string question)
         {

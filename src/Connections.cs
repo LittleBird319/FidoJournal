@@ -354,12 +354,46 @@ namespace Fido
 
     public static class Links
     {
-        static readonly Regex UrlRe = new Regex(@"\bhttps?://[^\s<>""]+", RegexOptions.IgnoreCase);
+        // Web addresses: with http(s)://, starting with www., or a bare site name like example.com (only common endings,
+        // and never an email address).
+        static readonly Regex UrlRe = new Regex(
+            @"\b(?:https?://|www\.)[^\s<>""]+" +
+            @"|(?<![\w@/.:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|edu|gov|io|co|us|uk|ca|au|tv|me|app|dev|info|fm|ly|gg|ai)(?![\w@-])(?::\d+)?(?:/[^\s<>""]*)?",
+            RegexOptions.IgnoreCase);
+
+        static string Trim(string u)
+        {
+            while (u.Length > 0)
+            {
+                char c = u[u.Length - 1];
+                if (".,;:!?'\"".IndexOf(c) >= 0) { u = u.Substring(0, u.Length - 1); continue; }
+                // A closing bracket belongs to the address only when it has an opening one inside it (like Wikipedia's Cat_(band)).
+                if (c == ')' && u.Count(x => x == ')') > u.Count(x => x == '(')) { u = u.Substring(0, u.Length - 1); continue; }
+                if (c == ']' && u.Count(x => x == ']') > u.Count(x => x == '[')) { u = u.Substring(0, u.Length - 1); continue; }
+                break;
+            }
+            return u;
+        }
 
         /// <summary>Web addresses in a text, without trailing punctuation, each once.</summary>
         public static List<string> In(string text)
         {
-            return UrlRe.Matches(text ?? "").Cast<Match>().Select(m => m.Value.TrimEnd('.', ',', ')', ';', ':', '!', '?', '\'', '"')).Distinct().ToList();
+            return UrlRe.Matches(text ?? "").Cast<Match>().Select(m => Trim(m.Value)).Where(u => u.Length > 3).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>Every link in an entry: its own words, its quotes, and the whole conversation under it (including the sources Fido names).</summary>
+        public static List<string> InEntry(Entry e, Journal j)
+        {
+            var parts = new List<string> { e.Text ?? "" };
+            foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) { parts.Add(q.Text); parts.Add(q.Source); } }
+            parts.Add(Thoughts.ThreadText(e));
+            return In(string.Join("\n", parts));
+        }
+
+        /// <summary>The address to open: "www.example.com" and "example.com" get https:// in front.</summary>
+        public static string Address(string link)
+        {
+            return link.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || link.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? link : "https://" + link;
         }
     }
 }

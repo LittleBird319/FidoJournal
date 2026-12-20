@@ -7,6 +7,15 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.7
+- Ctrl+L finds the links in the whole entry: your words, its quotes, and everything in the conversation under it,
+  including the sources Fido names. It also finds addresses written without "https://" ("www.example.com",
+  "example.com/page"). With more than one link you pick from a list.
+- Ctrl+Shift+O moves an entry into the conversation under another entry: Fido's entry about you, or any entry you
+  search for. You say whether the words are yours or Fido's. The entry keeps its own date and time. An entry with an
+  attachment or a quote can't move (they'd be lost); Fido tells you what won't come along, and backs up first.
+- Finding words (Ctrl+F) now also searches Fido's thoughts and your replies.
+
 What's new in 1.6
 - Fixes the updater offering version 1.5 again and again after you installed it. Fido 1.5 told Windows it was
   still version 1.4. From 1.6 on, the version Fido reports and the version it checks for always match.

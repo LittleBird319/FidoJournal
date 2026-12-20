@@ -3,6 +3,7 @@
 // Nothing needs scrolling: Ctrl+G goes straight to a date, Ctrl+F finds words, Ctrl+Page Up and Page Down move by month.
 
 using System;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -202,6 +203,7 @@ namespace Fido
             Add("Fi&do", "&Remove the last message in this entry's conversation with Fido", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
             Add("Fi&do", "Reply to &Fido (in the conversation under the entry)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", ReplyToFido);
+            Add("Fi&do", "&Move this entry into another entry's conversation", Keys.Control | Keys.Shift | Keys.O, "Ctrl+Shift+O", MoveEntry);
             Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
@@ -371,12 +373,45 @@ namespace Fido
         {
             var e = Selected;
             if (e == null) return;
-            var links = Links.In(e.Text);
+            var links = Links.InEntry(e, _journal);
             if (links.Count == 0) { Speech.Say("This entry has no links."); return; }
-            int c = links.Count == 1 ? 0 : Ui.Choose(this, "Open a link", "Which link?", links.Take(10).ToArray());
+            int c = links.Count == 1 ? 0 : Ui.Pick(this, "Open a link", "&Which link? (" + DateText.Count(links.Count, "link", "links") + ")", links);
             if (c < 0) return;
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(links[c]) { UseShellExecute = true }); Speech.Say("Opening the link in your browser."); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Links.Address(links[c])) { UseShellExecute = true }); Speech.Say("Opening the link in your browser."); }
             catch (Exception ex) { Ui.Problem(this, "The link couldn't be opened: " + ex.Message); }
+        }
+
+        /// <summary>Moves the selected entry into the conversation under another entry (as your reply, or as Fido's thought).</summary>
+        void MoveEntry()
+        {
+            var src = Selected;
+            if (src == null) return;
+            string why = Thoughts.CannotMove(src);
+            if (why != null) { Ui.Problem(this, why); return; }
+            Entry target = null;
+            var fido = Learn.FidosEntry(_journal);
+            int where = fido == null ? 1 : Ui.Choose(this, "Move into a conversation", "Which entry's conversation should this entry join?", "Fido's entry about you", "Another entry (search for it)", "Cancel");
+            if (where == 0) target = fido;
+            else if (where == 1)
+                using (var w = new FindWindow(_journal, "Find the entry to move it under", "Move it here"))
+                    if (w.ShowDialog(this) == DialogResult.OK) target = w.Chosen;
+            if (target == null) return;
+            if (ReferenceEquals(target, src)) { Ui.Problem(this, "An entry can't be moved into itself."); return; }
+            int who = Ui.Choose(this, "Whose words are these?", "Is this entry something you said, or something Fido said?", "My reply", "Fido's thought", "Cancel");
+            if (who < 0 || who > 1) return;
+            string left = Thoughts.LeftBehind(src);
+            string preview = Regex.Replace(src.Text ?? "", @"\s+", " ").Trim(); if (preview.Length > 100) preview = preview.Substring(0, 100) + "...";
+            if (!Ui.YesNo(this, "Move the entry from " + DateText.DateAndTime(src.When) + " (\"" + preview + "\") into the conversation under the entry from " + DateText.DateAndTime(target.When) + "? " +
+                "It will show there as " + (who == 0 ? "your reply" : "Fido's thoughts") + ", with its own date and time, and the entry itself goes away." +
+                (left.Length > 0 ? " The details that don't come along: " + left + "." : "") + " Your journal is backed up first.", true)) return;
+            try { Storage.Backup(_app, _app.JournalFile); } catch (Exception ex) { Ui.Problem(this, "The backup didn't work, so nothing was moved: " + ex.Message); return; }
+            string problem = Thoughts.MoveIntoThread(_journal, src, target, who == 1);
+            if (problem != null) { Ui.Problem(this, problem); return; }
+            if (who == 0 && _journal.Learning != null && _journal.Learning.Summary != null) _journal.Learning.Stale = true;
+            Save();
+            Refill(target);
+            Sounds.Play(Sound.Saved);
+            Speech.Say("Moved into the conversation under the entry from " + DateText.DateAndTime(target.When) + ".");
         }
 
         bool Open()
@@ -1212,12 +1247,14 @@ namespace Fido
         List<Entry> _hits = new List<Entry>();
         public Entry Chosen;
 
-        public FindWindow(Journal j) : base("Find words")
+        public FindWindow(Journal j) : this(j, "Find words", "Go to entry") { }
+
+        public FindWindow(Journal j, string title, string okText) : base(title)
         {
             _j = j;
             AddRow("&Words:", _words);
             AddRow("&Results:", _results);
-            AddButton("Go to entry", DialogResult.OK);
+            AddButton(okText, DialogResult.OK);
             AddButton("Close", DialogResult.Cancel);
             AcceptButton = null;
             _words.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Search(); e.Handled = e.SuppressKeyPress = true; } };
@@ -1268,7 +1305,7 @@ namespace Fido
 
         static string Searchable(Journal j, Entry e)
         {
-            return Fingerprint.Normal(e.Text + " " + e.Feeling + " " + e.DoingText() + " " + e.Doing + " " + e.Music + " " + string.Join(" ", e.Tags)
+            return Fingerprint.Normal(e.Text + " " + string.Join(" ", e.FidoNotes.Select(n => n.Text)) + " " + e.Feeling + " " + e.DoingText() + " " + e.Doing + " " + e.Music + " " + string.Join(" ", e.Tags)
                 + " " + string.Join(" ", e.QuoteIds.Select(id => j.FindQuote(id)).Where(q => q != null).Select(q => q.Text + " " + q.Author)));
         }
 
