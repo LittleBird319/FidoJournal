@@ -31,6 +31,7 @@ namespace Fido
         readonly TextBox _weather = new TextBox();
         readonly Button _getWeather = new Button { Text = "Get the weather &now" };
         readonly TextBox _text = new TextBox { Multiline = true, AcceptsReturn = true, AcceptsTab = false, ScrollBars = ScrollBars.Vertical, Size = new Size(TextWidth, 220) };
+        readonly TextBox _thread = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window, Size = new Size(TextWidth, 130) };
         readonly Label _detailLabel;
         readonly string _original;
         public bool JournalListsChanged;
@@ -72,6 +73,8 @@ namespace Fido
             AddRow("Weathe&r:", _weather);
             AddRow("", _getWeather); _getWeather.AccessibleName = "Get the weather";
             AddRow("&Entry:", _text);
+            AddRow("Fido's thoughts and your rep&lies:", _thread);
+            _thread.AccessibleName = "Fido's thoughts and your replies";
             AddRow("", _record); _record.AccessibleName = "Record";
             AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
             AddRow("", _spell); _spell.AccessibleName = "Check spelling";
@@ -91,6 +94,8 @@ namespace Fido
             _tags.Text = string.Join(", ", entry.Tags);
             _weather.Text = entry.Weather ?? "";
             _text.Text = (entry.Text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
+            _thread.Text = Thoughts.ThreadText(entry);
+            SetRowVisible(_thread, _thread.Text.Length > 0);
             _doing.SelectedIndexChanged += (s, e) => DoingChanged();
             _feeling.SelectedIndexChanged += (s, e) => FeelingChanged();
             _addDoing.Click += (s, e) => AddToList(_doingDetail.Text, _journal.ExtraDoings, Journal.BuiltInDoings, _doing, "What are you doing");
@@ -509,6 +514,41 @@ namespace Fido
                 _q.Text = t; _q.Author = _author.Text.Trim(); _q.Source = _source.Text.Trim();
                 _q.Added = d.Date + (_q.Added == default(DateTime) ? DateTime.Now.TimeOfDay : _q.Added.TimeOfDay);
                 _q.Added = DateText.ToMinute(_q.Added);
+            }
+            base.OnFormClosing(e);
+        }
+    }
+
+    /// <summary>Writing a reply to Fido, for the conversation under an entry.</summary>
+    public class ReplyDialog : DialogForm
+    {
+        readonly FidoNote _note;
+        readonly TextBox _text = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Size = new Size(TextWidth, 160) };
+
+        public ReplyDialog(FidoNote note) : base("Reply to Fido")
+        {
+            _note = note;
+            AddRow("Your &reply:", _text);
+            AddButton("Sa&ve", DialogResult.OK);
+            AddButton("Cancel", DialogResult.Cancel);
+            AcceptButton = null; // Enter makes a new line; Ctrl+S or Save saves.
+            Shown += (s, e) => _text.Focus();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.S) || keyData == (Keys.Control | Keys.Enter)) { DialogResult = DialogResult.OK; return true; }
+            if (keyData == (Keys.Control | Keys.J)) { EmojiPicker.InsertInto(this, _text); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (DialogResult == DialogResult.OK)
+            {
+                string t = _text.Text.Replace("\r\n", "\n").Trim();
+                if (t.Length == 0) { Ui.Problem(this, "Write your reply first, or choose Cancel."); _text.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
+                _note.Text = t;
             }
             base.OnFormClosing(e);
         }

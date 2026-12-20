@@ -90,6 +90,8 @@ namespace Fido
         [DataMember(Order = 52)] public bool LookUpOff;
         [DataMember(Order = 53)] public string FidoVoiceName;
         [DataMember(Order = 54)] public bool OpinionNoticeShown;
+        /// <summary>The user said no to moving older entries written to Fido into the thread under Fido's entry.</summary>
+        [DataMember(Order = 55)] public bool RepliesFoldDeclined;
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }

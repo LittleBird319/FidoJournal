@@ -7,6 +7,18 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.5
+- Fido's thoughts and your replies are one conversation under the entry. Each message is headed with who said it
+  and when: "Fido's thoughts, Sunday, December 20, 2026, 2:33 PM" or "Your reply, ...". You see the conversation
+  in the entry text, in the list, and in the entry window (under the entry, in its own box).
+- Ctrl+Shift+F replies to Fido right there: a small window opens, you write your reply, and it joins the
+  conversation under that entry (or under Fido's entry about you, when Fido hasn't said anything about the entry
+  you're on). Fido answers in the same conversation. While Fido is still reading your journal it waits; press
+  Ctrl+T afterwards to hear its answer.
+- Ctrl+Shift+T removes the last message in the conversation, Fido's or yours.
+- Entries you wrote to Fido before 1.5 can move into the conversation under Fido's entry about you, each with its
+  own date and time. Fido asks first, and backs up your journal first.
+
 What's new in 1.4
 - Fido reads your journal faster: it reads bigger stretches at a time and keeps its notes shorter. Anything it
   already read is kept, so it carries on where it left off.

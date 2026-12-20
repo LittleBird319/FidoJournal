@@ -17,6 +17,8 @@ namespace Fido
         [DataMember(Order = 1)] public DateTime When = DateTime.Now;
         [DataMember(Order = 2)] public string Text = "";
         [DataMember(Order = 3)] public List<string> Sources = new List<string>();
+        /// <summary>True when the user wrote it (a reply to Fido); false when it's Fido's thought. Together they make the thread under an entry.</summary>
+        [DataMember(Order = 4)] public bool FromUser;
     }
 
     public class Related { public Entry Entry; public double Score; }
@@ -132,6 +134,14 @@ namespace Fido
                 foreach (var r in related.OrderBy(r => r.Entry.When))
                     sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 700));
             }
+            var thread = Thread(entry);
+            if (thread.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("The conversation under this entry so far, oldest first:");
+                foreach (var n in thread) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, 1200));
+                if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
+            }
             foreach (var l in lookups)
             {
                 sb.AppendLine();
@@ -162,6 +172,24 @@ namespace Fido
             return note;
         }
 
+        /// <summary>The conversation under an entry, oldest first.</summary>
+        public static List<FidoNote> Thread(Entry e)
+        {
+            return (e.FidoNotes ?? new List<FidoNote>()).Select((n, i) => new { n, i }).OrderBy(x => x.n.When).ThenBy(x => x.i).Select(x => x.n).ToList();
+        }
+
+        /// <summary>Who spoke and when: "Fido's thoughts, Sunday, December 20, 2026, 2:33 PM" or "Your reply, ...".</summary>
+        public static string Heading(FidoNote n)
+        {
+            return (n.FromUser ? "Your reply, " : "Fido's thoughts, ") + DateText.DateAndTime(n.When);
+        }
+
+        /// <summary>The whole conversation as text, each message headed by who said it and when. Empty when there isn't one.</summary>
+        public static string ThreadText(Entry e)
+        {
+            return string.Join("\r\n\r\n", Thread(e).Select(n => Heading(n) + ":\r\n" + NoteText(n)));
+        }
+
         public static string NoteText(FidoNote n)
         {
             return n.Text + (n.Sources.Count > 0 ? " Source: " + string.Join("; ", n.Sources) + "." : "");
@@ -169,7 +197,7 @@ namespace Fido
 
         public const string OpinionNotice =
             "About Fido's opinions\r\n\r\n" +
-            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can answer it with an entry to Fido (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
+            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can reply to it, and to any of Fido's thoughts, in the conversation under the entry (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
             "Fido is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and it should never be treated as one under any circumstances.\r\n\r\n" +
             "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
             "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +

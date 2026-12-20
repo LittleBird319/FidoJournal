@@ -125,17 +125,50 @@ namespace Fido
             return group.Count >= 2 ? group : null;
         }
 
-        /// <summary>The user's answers to Fido, newest first, as much as fits.</summary>
-        public static List<Entry> Answers(Journal j, int maxChars = 6000)
+        /// <summary>
+        /// What the user has told Fido directly, newest first, as much as fits: replies in the threads under entries, and
+        /// older entries written to Fido (before replies became part of the thread).
+        /// </summary>
+        public static List<FidoNote> Answers(Journal j, int maxChars = 6000)
         {
-            var list = new List<Entry>(); int len = 0;
-            foreach (var e in j.Entries.Where(IsToFido).OrderByDescending(e => e.When))
+            var all = new List<FidoNote>();
+            foreach (var e in j.Entries)
             {
-                int n = Math.Min(1200, (e.Text ?? "").Length);
-                if (list.Count > 0 && len + n > maxChars) break;
-                list.Add(e); len += n;
+                if (IsToFido(e)) all.Add(new FidoNote { When = e.When, Text = e.Text ?? "", FromUser = true });
+                foreach (var n in e.FidoNotes) if (n.FromUser && !string.IsNullOrWhiteSpace(n.Text)) all.Add(n);
+            }
+            var list = new List<FidoNote>(); int len = 0;
+            foreach (var n in all.OrderByDescending(n => n.When))
+            {
+                int c = Math.Min(1200, (n.Text ?? "").Length);
+                if (list.Count > 0 && len + c > maxChars) break;
+                list.Add(n); len += c;
             }
             return list;
+        }
+
+        /// <summary>The newest entry Fido wrote about the user, where replies without an entry of their own go.</summary>
+        public static Entry FidosEntry(Journal j) { return j.Entries.Where(IsFidos).OrderByDescending(e => e.When).FirstOrDefault(); }
+
+        /// <summary>Older plain entries written to Fido, which can move into the thread under Fido's entry. Entries with a feeling, music, attachments or quotes are left alone.</summary>
+        public static List<Entry> FoldableReplies(Journal j)
+        {
+            if (FidosEntry(j) == null) return new List<Entry>();
+            return j.Entries.Where(e => IsToFido(e) && !IsFidos(e) && !string.IsNullOrWhiteSpace(e.Text) && e.Attachments.Count == 0 && e.QuoteIds.Count == 0
+                && string.IsNullOrEmpty(e.Feeling) && string.IsNullOrEmpty(e.Doing) && string.IsNullOrEmpty(e.Music)).ToList();
+        }
+
+        /// <summary>Moves those entries into the thread under Fido's entry, with their own dates and times. Returns how many moved.</summary>
+        public static int FoldReplies(Journal j)
+        {
+            var target = FidosEntry(j);
+            var moving = FoldableReplies(j);
+            foreach (var e in moving)
+            {
+                target.FidoNotes.Add(new FidoNote { When = e.When, Text = e.Text.Trim(), FromUser = true });
+                j.Entries.Remove(e);
+            }
+            return moving.Count;
         }
 
         const string Never =
@@ -174,7 +207,7 @@ namespace Fido
             return Chat(CondenseRules, sb.ToString() + "The merged notes:");
         }
 
-        public static List<KeyValuePair<string, string>> SummaryPrompt(Learning l, List<Entry> answers, DateTime now)
+        public static List<KeyValuePair<string, string>> SummaryPrompt(Learning l, List<FidoNote> answers, DateTime now)
         {
             var sb = new StringBuilder();
             sb.AppendLine("Today is " + DateText.Date(now) + ".");
@@ -212,7 +245,7 @@ namespace Fido
 
         public static string EntryText(string summary)
         {
-            return Title + "\n\n" + summary + "\n\nIf I got something wrong, or there's more you'd like me to know, write me an entry with Ctrl+Shift+F (Reply to Fido). I'll use what you tell me in my thoughts right away, and in this entry the next time I update it.";
+            return Title + "\n\n" + summary + "\n\nIf I got something wrong, or there's more you'd like me to know, reply to me right here with Ctrl+Shift+F (Reply to Fido). I'll use what you tell me in my thoughts right away, and in this entry the next time I update it.";
         }
 
         /// <summary>What Fido knows about the user, for its thoughts on an entry: the summary and the user's answers.</summary>

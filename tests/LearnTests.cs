@@ -33,7 +33,7 @@ static class LearnTests {
     j.Learning.Parts = new List<LearnedPart>{ new LearnedPart{ Text="- short" }, new LearnedPart{ Text="- short too" } };
     Check(Learn.ToCondense(j.Learning) == null, "short notes need no condensing");
     var ans = Learn.Answers(j);
-    Check(ans.Count == 1 && ans[0] == answer, "answers to Fido found");
+    Check(ans.Count == 1 && ans[0].Text == answer.Text && ans[0].FromUser, "answers to Fido found");
     var sp = Learn.SummaryPrompt(j.Learning, ans, new DateTime(2026,12,19));
     Check(sp[0].Value.Contains("Things I'm not sure about") && sp[0].Value.Contains("never give advice") && sp[1].Value.Contains("Sam is my cousin"), "summary prompt has the rules and the answers");
     Check(Learn.ReadPrompt(c1)[0].Value.Contains("Never diagnose"), "reading never diagnoses");
@@ -50,6 +50,30 @@ static class LearnTests {
     Check(back.Learning != null && back.Learning.Read.Count == j.Learning.Read.Count && back.Learning.Summary == "You love the lake.", "what Fido learned is saved in the journal");
     var old = Storage.Decode(Storage.Encode(new Journal(), null), null); Check(old.Learning == null, "a journal Fido hasn't read has nothing learned");
     Check(Brain.RequestJson(sp, 900).Replace(" ","").Contains("\"max_tokens\":900"), "longer answers allowed for the summary");
+    // The conversation under an entry.
+    var tj = new Journal();
+    var fe = new Entry{ When=new DateTime(2026,12,2,9,0,0), Text="What Fido has learned about you\n\nYou love the lake.", Source=Learn.Source };
+    var o1 = new Entry{ When=new DateTime(2026,12,3,10,0,0), Text="Sam is my cousin.", Tags=new List<string>{"To Fido"} };
+    var o2 = new Entry{ When=new DateTime(2026,12,4,10,0,0), Text="Recorded one.", Tags=new List<string>{"To Fido"}, Attachments=new List<Attachment>{ new Attachment() } };
+    var o3 = new Entry{ When=new DateTime(2026,12,5,10,0,0), Text="Not to Fido." };
+    tj.Entries.AddRange(new[]{ fe, o1, o2, o3 });
+    Check(Learn.FoldableReplies(tj).Count == 1 && Learn.FoldableReplies(tj)[0] == o1, "only plain entries to Fido can move into the thread");
+    Check(Learn.FoldReplies(tj) == 1 && !tj.Entries.Contains(o1) && tj.Entries.Contains(o2) && tj.Entries.Contains(o3), "moved one, kept the rest");
+    Check(fe.FidoNotes.Count == 1 && fe.FidoNotes[0].FromUser && fe.FidoNotes[0].Text == "Sam is my cousin." && fe.FidoNotes[0].When == o1.When, "the reply keeps its text, date and time");
+    fe.FidoNotes.Add(new FidoNote{ When=new DateTime(2026,12,3,10,5,0), Text="Thanks, Sam is your cousin. Noted.", Sources=new List<string>() });
+    fe.FidoNotes.Insert(0, new FidoNote{ When=new DateTime(2026,12,3,11,0,0), Text="Later thought.", FromUser=false });
+    var th = Thoughts.Thread(fe);
+    Check(th.Count == 3 && th[0].FromUser && !th[1].FromUser && th[2].Text == "Later thought.", "thread is in time order");
+    Check(Thoughts.Heading(th[0]) == "Your reply, Thursday, December 3, 2026, 10:00 AM" && Thoughts.Heading(th[1]) == "Fido's thoughts, Thursday, December 3, 2026, 10:05 AM", "headings say who and when: " + Thoughts.Heading(th[0]) + " | " + Thoughts.Heading(th[1]));
+    Check(Thoughts.ThreadText(fe).StartsWith("Your reply, Thursday, December 3, 2026, 10:00 AM:\r\nSam is my cousin.\r\n\r\nFido's thoughts, "), "thread text");
+    Check(Thoughts.ThreadText(new Entry()) == "", "no conversation: no text");
+    var tp = Thoughts.Prompt(fe, new List<Related>(), new List<Lookup>(), DateTime.Now);
+    Check(tp[1].Value.Contains("The conversation under this entry so far") && !tp[1].Value.Contains("Answer what they said"), "thread in the prompt; Fido spoke last");
+    fe.FidoNotes.Add(new FidoNote{ When=new DateTime(2026,12,6,8,0,0), Text="Actually Sam moved.", FromUser=true });
+    Check(Thoughts.Prompt(fe, new List<Related>(), new List<Lookup>(), DateTime.Now)[1].Value.Contains("The user just replied to you. Answer what they said."), "Fido is asked to answer a reply");
+    Check(Learn.Answers(tj).Count == 3 && Learn.Answers(tj)[0].Text == "Actually Sam moved.", "replies in the thread count as what the user told Fido, newest first");
+    var rt = Storage.Decode(Storage.Encode(tj, null), null);
+    Check(rt.Entries.First(e => Learn.IsFidos(e)).FidoNotes.Count(m => m.FromUser) == 2, "who wrote each message is saved");
     return fails;
   }
 }

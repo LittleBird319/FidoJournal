@@ -199,9 +199,9 @@ namespace Fido
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
             Add("Fi&do", "&What do you think? (Fido's thoughts on this entry)", Keys.Control | Keys.T, "Ctrl+T", () => { var e = Selected; if (e != null) Think(e, true); });
-            Add("Fi&do", "&Remove Fido's last thought from this entry", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
+            Add("Fi&do", "&Remove the last message in this entry's conversation with Fido", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
-            Add("Fi&do", "Reply to &Fido (an entry written to Fido)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", () => NewEntry(false, true));
+            Add("Fi&do", "Reply to &Fido (in the conversation under the entry)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", ReplyToFido);
             Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
@@ -288,6 +288,7 @@ namespace Fido
             _mastodon.Run(this, _app, _journal, true);
             _email.Run(this, _app, _journal, true);
             ResumeLearningSoon();
+            OfferFoldReplies();
             _syncTimer.Start();
         }
 
@@ -459,7 +460,7 @@ namespace Fido
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
-            foreach (var n in e.FidoNotes) parts.Add("Fido said: " + Thoughts.NoteText(n));
+            foreach (var n in Thoughts.Thread(e)) parts.Add(Thoughts.Heading(n) + ": " + Thoughts.NoteText(n));
             if (e.Attachments.Count > 0) parts.Add((e.Attachments.Count == 1 ? "Attachment: " + e.Attachments[0].Name : DateText.Count(e.Attachments.Count, "attachment", "attachments")) + ", Control P opens");
             return string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('.', ' ')).Where(p => p.Length > 0)) + ".";
         }
@@ -479,7 +480,7 @@ namespace Fido
                 var q = j.FindQuote(id);
                 if (q != null) { lines.Add(""); lines.Add("Quote: " + QuoteDialog.Line(q)); }
             }
-            foreach (var n in e.FidoNotes) { lines.Add(""); lines.Add("Fido said, " + DateText.DateAndTime(n.When) + ": " + Thoughts.NoteText(n)); }
+            foreach (var n in Thoughts.Thread(e)) { lines.Add(""); lines.Add(Thoughts.Heading(n) + ":"); lines.Add(Thoughts.NoteText(n)); }
             return string.Join("\r\n", lines).Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
 
@@ -531,12 +532,9 @@ namespace Fido
 
         void NewEntry() { NewEntry(false); }
 
-        void NewEntry(bool byVoice) { NewEntry(byVoice, false); }
-
-        void NewEntry(bool byVoice, bool toFido)
+        void NewEntry(bool byVoice)
         {
             var e = new Entry { When = DateText.ToMinute(DateTime.Now) };
-            if (toFido) { e.Tags.Add(Learn.ToFido); Speech.Say("Write to Fido: tell it what it got wrong, or anything you'd like it to know.", false); }
             using (var d = new EntryDialog(_journal, e, true, Context()) { StartRecordingWhenShown = byVoice })
             {
                 var r = d.ShowDialog(this);
@@ -598,7 +596,12 @@ namespace Fido
         void Think(Entry entry, bool asked)
         {
             if (Learn.IsToFido(entry)) { if (!asked) AnsweredFido(); return; }
-            if (Learn.IsFidos(entry)) { if (asked) Speech.Say("That's Fido's own entry. To answer it, press Control Shift F."); return; }
+            if (Learn.IsFidos(entry))
+            {
+                // Fido's own entry: it only speaks again when the user has just replied to it.
+                var last = Thoughts.Thread(entry).LastOrDefault();
+                if (!asked || last == null || !last.FromUser) { if (asked) Speech.Say("That's Fido's own entry. To answer it, press Control Shift F."); return; }
+            }
             if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
             if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
             if (asked && !ThoughtsUi.Ensure(this, _app)) return;
@@ -635,6 +638,7 @@ namespace Fido
                         Refill(Selected ?? entry);
                         Sounds.Play(Sound.Words);
                         string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.NoteText(note);
+                        words += " It's in the entry, under Fido's thoughts. Control Shift F replies.";
                         if (!FidoVoice.Say(words)) Speech.Say(words, false);
                     }));
                 }
@@ -857,11 +861,59 @@ namespace Fido
         {
             var e = Selected;
             if (e == null) return;
-            if (e.FidoNotes.Count == 0) { Speech.Say("Fido hasn't said anything about this entry."); return; }
-            if (!Ui.YesNo(this, "Remove Fido's last thought from this entry? \r\n\r\n" + Thoughts.NoteText(e.FidoNotes.Last()), true)) return;
-            e.FidoNotes.RemoveAt(e.FidoNotes.Count - 1);
+            var last = Thoughts.Thread(e).LastOrDefault();
+            if (last == null) { Speech.Say("Nothing has been said under this entry."); return; }
+            if (!Ui.YesNo(this, "Remove the last message in this entry's conversation? \r\n\r\n" + Thoughts.Heading(last) + ":\r\n" + Thoughts.NoteText(last), true)) return;
+            e.FidoNotes.Remove(last);
             Save(); Refill(e);
             Speech.Say("Removed.");
+        }
+
+        /// <summary>
+        /// Ctrl+Shift+F: the user's reply goes into the conversation under the selected entry (or under Fido's entry about
+        /// the user, when Fido hasn't said anything about the selected one). Fido answers in the same conversation.
+        /// </summary>
+        void ReplyToFido()
+        {
+            var entry = Selected;
+            if (entry == null) { Speech.Say("Select an entry first."); return; }
+            var target = entry;
+            bool moved = false;
+            if (!Learn.IsFidos(entry) && !entry.FidoNotes.Any(n => !n.FromUser))
+            {
+                var f = Learn.FidosEntry(_journal);
+                if (f != null) { target = f; moved = true; }
+            }
+            var note = new FidoNote { When = DateText.ToMinute(DateTime.Now), FromUser = true };
+            using (var d = new ReplyDialog(note))
+            {
+                if (moved) Speech.Say("Fido hasn't said anything about this entry, so your reply goes under Fido's entry about you.", false);
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            }
+            target.FidoNotes.Add(note);
+            if (_journal.Learning != null && _journal.Learning.Summary != null) _journal.Learning.Stale = true;
+            Save();
+            Refill(target);
+            Sounds.Play(Sound.Saved);
+            if (IsLearning) { Speech.Say("Reply saved. Fido will use it, and can answer when it finishes reading. Control T then asks it to."); return; }
+            if (!Brain.Ready(_app.BrainModel)) { Speech.Say("Reply saved. Fido will use what you said. Its brain isn't set up yet, so it can't answer."); return; }
+            Speech.Say("Reply saved.", false);
+            Think(target, true);
+        }
+
+        /// <summary>Entries written to Fido before replies became part of a conversation: offers to move them under Fido's entry.</summary>
+        void OfferFoldReplies()
+        {
+            if (_app.RepliesFoldDeclined) return;
+            int n = Learn.FoldableReplies(_journal).Count;
+            if (n == 0) return;
+            string them = n == 1 ? "it" : "them";
+            if (!Ui.YesNo(this, "You wrote " + DateText.Count(n, "entry", "entries") + " to Fido as separate entries. Move " + them + " into the conversation under Fido's entry about you, each with its own date and time? Your journal is backed up first, and nothing you wrote is lost.", true))
+            { _app.RepliesFoldDeclined = true; Storage.SaveAppSettings(_app); return; }
+            try { Storage.Backup(_app, _app.JournalFile); } catch (Exception ex) { Ui.Problem(this, "The backup didn't work, so nothing was moved: " + ex.Message); return; }
+            int moved = Learn.FoldReplies(_journal);
+            Save(); Refill(Learn.FidosEntry(_journal));
+            Speech.Say(DateText.Count(moved, "reply was", "replies were") + " moved into the conversation under Fido's entry.");
         }
 
         void NewEvent()

@@ -16,7 +16,7 @@ namespace Fido
     {
         // Version numbers go 0.1, 0.2 ... 0.9, then 1.0, 1.1 ... 1.9, then 2.0, and so on.
         // Keep AssemblyVersion above in step (0.2 is written 0.2.0.0 there).
-        public const string VersionNumber = "1.4";
+        public const string VersionNumber = "1.5";
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
