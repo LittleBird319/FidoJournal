@@ -7,6 +7,10 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.6
+- Fixes the updater offering version 1.5 again and again after you installed it. Fido 1.5 told Windows it was
+  still version 1.4. From 1.6 on, the version Fido reports and the version it checks for always match.
+
 What's new in 1.5
 - Fido's thoughts and your replies are one conversation under the entry. Each message is headed with who said it
   and when: "Fido's thoughts, Sunday, December 20, 2026, 2:33 PM" or "Your reply, ...". You see the conversation
