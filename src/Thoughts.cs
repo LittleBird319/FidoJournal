@@ -1,0 +1,172 @@
+// Fido - what Fido thinks: its opinions about an entry, based on earlier entries, and answers to things the user
+// wonders about, looked up on Wikipedia with the source named. Fido is a diary, never a professional.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Fido
+{
+    [DataContract]
+    public class FidoNote
+    {
+        [DataMember(Order = 1)] public DateTime When = DateTime.Now;
+        [DataMember(Order = 2)] public string Text = "";
+        [DataMember(Order = 3)] public List<string> Sources = new List<string>();
+    }
+
+    public class Related { public Entry Entry; public double Score; }
+
+    public class Lookup { public string Question, Title, Extract, Url; }
+
+    public static class Thoughts
+    {
+        static readonly HashSet<string> Stop = new HashSet<string>(("the and for that this with was were are have has had but not you your they them their there what when where which who will would could should been being from into about just like really very then than also some more much many most other only over such even still back well went going get got its it's i'm i've i'd don't didn't can't won't today yesterday tomorrow time day night morning evening because while after before again ever").Split(' '));
+
+        /// <summary>Words that matter in a text, simplified a little ("walks", "walked" and "walking" all become "walk").</summary>
+        public static List<string> Words(string text)
+        {
+            var list = new List<string>();
+            foreach (Match m in Regex.Matches((text ?? "").ToLowerInvariant(), @"[\p{L}][\p{L}']{2,}"))
+            {
+                string w = m.Value.Trim('\'');
+                if (w.Length < 3 || Stop.Contains(w)) continue;
+                if (w.EndsWith("ing") && w.Length > 5) w = w.Substring(0, w.Length - 3);
+                else if (w.EndsWith("ed") && w.Length > 4) w = w.Substring(0, w.Length - 2);
+                else if (w.EndsWith("ies") && w.Length > 4) w = w.Substring(0, w.Length - 3) + "y";
+                else if (w.EndsWith("s") && !w.EndsWith("ss") && w.Length > 3) w = w.Substring(0, w.Length - 1);
+                list.Add(w);
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Earlier entries most like this one, best first (a standard search ranking, BM25). These are what Fido knows
+        /// about the user that bears on this entry.
+        /// </summary>
+        public static List<Related> Relevant(Journal j, Entry entry, int count)
+        {
+            var query = Words(entry.Text + " " + entry.DoingText() + " " + entry.Feeling).Distinct().ToList();
+            if (query.Count == 0) return new List<Related>();
+            var docs = j.Entries.Where(e => e != entry && e.Id != entry.Id && !string.IsNullOrWhiteSpace(e.Text) && e.When <= entry.When.AddMinutes(1)).ToList();
+            if (docs.Count == 0) return new List<Related>();
+            var tf = docs.Select(d => Words(d.Text + " " + d.DoingText() + " " + d.Feeling).GroupBy(w => w).ToDictionary(g => g.Key, g => g.Count())).ToList();
+            double avg = tf.Average(t => (double)t.Values.Sum());
+            var df = new Dictionary<string, int>();
+            foreach (var t in tf) foreach (var w in t.Keys) { int c; df.TryGetValue(w, out c); df[w] = c + 1; }
+            int n = docs.Count;
+            var scored = new List<Related>();
+            for (int i = 0; i < n; i++)
+            {
+                double s = 0, len = tf[i].Values.Sum();
+                foreach (var q in query)
+                {
+                    int f; if (!tf[i].TryGetValue(q, out f)) continue;
+                    int d = df[q];
+                    double idf = Math.Log(1 + (n - d + 0.5) / (d + 0.5));
+                    s += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * len / Math.Max(1, avg)));
+                }
+                if (s > 0) scored.Add(new Related { Entry = docs[i], Score = s });
+            }
+            return scored.OrderByDescending(r => r.Score).Take(count).ToList();
+        }
+
+        /// <summary>Is there something worth Fido speaking up about without being asked: a strong match, or a question?</summary>
+        public static bool WorthOffering(List<Related> related, List<string> wonders)
+        {
+            return wonders.Count > 0 || (related.Count > 0 && related[0].Score >= 6.0);
+        }
+
+        static readonly Regex WonderRe = new Regex(@"\bI(?:'m| am)? (?:wonder(?:ing|ed)?|curious)\b\s*(?:if|whether|why|how|what|who|when|where|about)?\s*(?<q>[^.!?\n]{3,160})", RegexOptions.IgnoreCase);
+        static readonly Regex AskRe = new Regex(@"(?:^|[.!?\n]\s*)(?<q>(?:who|what|when|where|why|how|which|does|do|did|is|are|was|can) [^.!?\n]{6,160}\?)", RegexOptions.IgnoreCase);
+
+        /// <summary>Things the user wonders about in an entry: "I wonder if dogs dream", "Why is the sky blue?"</summary>
+        public static List<string> Wonders(string text)
+        {
+            var list = new List<string>();
+            foreach (Match m in WonderRe.Matches(text ?? "")) list.Add(m.Groups["q"].Value.Trim().TrimEnd('?', ',', ' '));
+            foreach (Match m in AskRe.Matches(text ?? "")) list.Add(m.Groups["q"].Value.Trim().TrimEnd('?'));
+            return list.Where(q => q.Length >= 4).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+        }
+
+        /// <summary>Words to search Wikipedia with: the question without its little words.</summary>
+        public static string SearchWords(string question)
+        {
+            var words = Regex.Matches(question.ToLowerInvariant(), @"[\p{L}\p{N}']+").Cast<Match>().Select(m => m.Value)
+                .Where(w => !Stop.Contains(w) && !new[] { "why", "how", "what", "who", "does", "did", "is", "are", "can", "the", "a", "an", "do", "if", "whether", "of", "to", "in", "on", "my", "me", "i" }.Contains(w));
+            return string.Join(" ", words);
+        }
+
+        public const string Rules =
+            "You are Fido, the user's private journal, speaking as a warm, honest friend who has read their diary. You are not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and you never act like one or give professional advice. " +
+            "You may give your opinion, based only on what the user has written in earlier entries: for example, that something didn't work out for them before, or that something tends to make them happy. When you do, say which entry it comes from by its date, so they can judge for themselves, and say it as an opinion, not a fact. " +
+            "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. " +
+            "If the user wondered about something and an encyclopedia text is given, answer briefly from that text only, and name the source as Wikipedia with the article's title. If no text is given, say you couldn't look it up. " +
+            "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
+            "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
+
+        /// <summary>The conversation Fido's brain is given: the rules, the entry, the earlier entries, and anything looked up.</summary>
+        public static List<KeyValuePair<string, string>> Prompt(Entry entry, List<Related> related, List<Lookup> lookups, DateTime now)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Today is " + DateText.Date(now) + ".");
+            sb.AppendLine();
+            sb.AppendLine("The entry, written " + DateText.DateAndTime(entry.When) + ":");
+            if (entry.DoingText().Length > 0) sb.AppendLine("Doing: " + entry.DoingText());
+            if (!string.IsNullOrEmpty(entry.Feeling)) sb.AppendLine("Feeling: " + entry.Feeling);
+            sb.AppendLine(Clip(entry.Text, 3000));
+            if (related.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Earlier entries that may be related (oldest first):");
+                foreach (var r in related.OrderBy(r => r.Entry.When))
+                    sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 700));
+            }
+            foreach (var l in lookups)
+            {
+                sb.AppendLine();
+                if (l.Extract != null) sb.AppendLine("The user wondered: " + l.Question + ". Encyclopedia text (Wikipedia, \"" + l.Title + "\"): " + Clip(l.Extract, 1500));
+                else sb.AppendLine("The user wondered: " + l.Question + ". It couldn't be looked up.");
+            }
+            sb.AppendLine();
+            sb.AppendLine("What do you think? Reply as Fido.");
+            return new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("system", Rules), new KeyValuePair<string, string>("user", sb.ToString()) };
+        }
+
+        static string Clip(string s, int max)
+        {
+            s = Regex.Replace(s ?? "", @"\s+", " ").Trim();
+            return s.Length <= max ? s : s.Substring(0, max).TrimEnd() + "...";
+        }
+
+        /// <summary>Fido's reply tidied: no headings, lists or quote marks around it; sources it used named at the end.</summary>
+        public static FidoNote Note(string reply, List<Lookup> lookups)
+        {
+            string t = (reply ?? "").Trim().Trim('"');
+            t = Regex.Replace(t, @"\*\*?([^*\n]+)\*\*?", "$1");
+            t = Regex.Replace(t, @"^(Fido says:|Fido:)\s*", "", RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"(?m)^\s*([#*-]+|\d+\.)\s+", "");
+            t = Regex.Replace(t, @"\s*\n\s*", " ").Trim();
+            var note = new FidoNote { Text = t };
+            foreach (var l in lookups.Where(l => l.Url != null)) note.Sources.Add("Wikipedia, " + l.Title + ": " + l.Url);
+            return note;
+        }
+
+        public static string NoteText(FidoNote n)
+        {
+            return n.Text + (n.Sources.Count > 0 ? " Source: " + string.Join("; ", n.Sources) + "." : "");
+        }
+
+        public const string OpinionNotice =
+            "About Fido's opinions\r\n\r\n" +
+            "Fido learns about you only from what you write in your journal. Based on that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
+            "Fido is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and it should never be treated as one under any circumstances.\r\n\r\n" +
+            "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
+            "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +
+            "Fido's thinking happens on this computer; your journal isn't sent anywhere. When Fido looks something up, only the question goes to Wikipedia.";
+    }
+}

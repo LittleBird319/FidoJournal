@@ -61,7 +61,7 @@ namespace Fido
             if (result.Duplicates > 0) sb.AppendLine("Skipped " + DateText.Count(result.Duplicates, "entry", "entries") + " already in your journal.");
             if (result.Similar.Count > 0) sb.AppendLine("Of " + DateText.Count(result.Similar.Count, "entry that was", "entries that were") + " nearly the same as one already there, you kept " + keptSimilar + ".");
             int guessed = result.AddedEntries.Count(e => e.TimeGuessed);
-            if (guessed > 0) sb.AppendLine(DateText.Count(guessed, "entry had", "entries had") + " no time, so " + (guessed == 1 ? "it was" : "they were") + " given " + DateText.Time(DateTime.Today + app.DefaultImportTime()) + ". Ctrl+Shift+T lists them so you can fix them.");
+            if (guessed > 0) sb.AppendLine(DateText.Count(guessed, "entry had", "entries had") + " no time, so " + (guessed == 1 ? "it was" : "they were") + " given " + DateText.Time(DateTime.Today + app.DefaultImportTime()) + ". Ctrl+Shift+Y lists them so you can fix them.");
             if (read.PossibleStarts.Count > 0)
             {
                 sb.AppendLine();

@@ -36,6 +36,8 @@ namespace Fido
         [DataMember(Order = 15)] public List<Attachment> Attachments = new List<Attachment>();
         /// <summary>The weather when the entry was written, like "34 degrees and light snow".</summary>
         [DataMember(Order = 16)] public string Weather = "";
+        /// <summary>Fido's thoughts about the entry, kept under it, separate from the user's words.</summary>
+        [DataMember(Order = 17)] public List<FidoNote> FidoNotes = new List<FidoNote>();
 
         /// <summary>What the user was doing, said naturally: "Playing Stardew Valley", "Reading Wizard's First Rule".</summary>
         public string DoingText()

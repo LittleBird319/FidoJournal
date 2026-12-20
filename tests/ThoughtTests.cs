@@ -1,0 +1,46 @@
+using System; using System.Linq; using System.Collections.Generic; using Fido;
+static class ThoughtTests {
+  static int fails = 0;
+  static void Check(bool ok, string what){ Console.WriteLine((ok?"PASS ":"FAIL ")+what); if(!ok) fails++; }
+  public static int Run(){
+    Check(Thoughts.Words("Walking the dogs, walked, walks!").Distinct().SequenceEqual(new[]{ "walk", "dog" }), "words simplified: " + string.Join(",", Thoughts.Words("Walking the dogs, walked, walks!")));
+    var j = new Journal();
+    Func<int,int,string,string,Entry> E = (m,d,text,feel) => { var e = new Entry{ When=new DateTime(2026,m,d,20,0,0), Text=text, Feeling=feel }; j.Entries.Add(e); return e; };
+    E(3,2,"Tried the new coffee shop downtown. The coffee upset my stomach all night. Never again.","Sick");
+    E(5,9,"Biscuit chewed my shoe. Bad dog, but cute.","Annoyed");
+    E(7,14,"Went to the lake and swam. Wonderful day in the sun.","Happy");
+    E(9,1,"Coffee from home is so much better than the downtown coffee shop.","Content");
+    for (int i = 0; i < 20; i++) E(10, i+1, "Ordinary day number " + i + ". Laundry, dishes, a nap.", "");
+    var now = new Entry{ When=new DateTime(2026,12,19,9,0,0), Text="Thinking about trying the downtown coffee shop again for their new latte. I wonder if caffeine affects sleep." };
+    var rel = Thoughts.Relevant(j, now, 6);
+    Check(rel.Count >= 2 && rel[0].Entry.When.Month == 3 || rel[0].Entry.When.Month == 9, "the coffee entries come first: " + string.Join(", ", rel.Take(3).Select(r => r.Entry.When.Month + ":" + r.Score.ToString("0.0"))));
+    Check(rel.Take(2).All(r => r.Entry.Text.Contains("coffee")), "both coffee entries in the top two");
+    Check(!rel.Take(2).Any(r => r.Entry.Text.Contains("Laundry")), "ordinary days aren't brought up");
+    var wonders = Thoughts.Wonders(now.Text);
+    Check(wonders.Count == 1 && wonders[0] == "caffeine affects sleep", "a wondering found: " + string.Join("|", wonders));
+    Check(Thoughts.Wonders("Why do cats purr? Anyway, bed.").SequenceEqual(new[]{ "Why do cats purr" }), "a question found");
+    Check(Thoughts.Wonders("I walked the dog. It rained.").Count == 0, "nothing to wonder about");
+    Check(Thoughts.SearchWords("Why do cats purr") == "cats purr" && Thoughts.SearchWords("caffeine affects sleep") == "caffeine affects sleep", "search words: " + Thoughts.SearchWords("Why do cats purr"));
+    Check(Thoughts.WorthOffering(rel, wonders) && !Thoughts.WorthOffering(new List<Related>(), new List<string>()), "Fido speaks up only when there's something to say");
+    var lookups = new List<Lookup>{ new Lookup{ Question="caffeine affects sleep", Title="Caffeine", Extract="Caffeine is a stimulant. It can disrupt sleep.", Url="https://en.wikipedia.org/wiki/Caffeine" } };
+    var msgs = Thoughts.Prompt(now, rel, lookups, now.When);
+    Check(msgs.Count == 2 && msgs[0].Key == "system" && msgs[0].Value.Contains("never act like one") && msgs[1].Value.Contains("Monday, March 2, 2026") && msgs[1].Value.Contains("Wikipedia, \"Caffeine\""), "the prompt has the rules, the dates and the source");
+    Check(msgs[1].Value.IndexOf("Monday, March 2") < msgs[1].Value.IndexOf("Tuesday, September 1"), "earlier entries oldest first");
+    var note = Thoughts.Note("\"**Fido:** Last time, on March 2, the downtown coffee upset your stomach.\n- Maybe try a small one?\"", lookups);
+    Check(note.Text == "Last time, on March 2, the downtown coffee upset your stomach. Maybe try a small one?", "reply tidied: [" + note.Text + "]");
+    Check(Thoughts.NoteText(note).EndsWith("Source: Wikipedia, Caffeine: https://en.wikipedia.org/wiki/Caffeine."), "source named");
+    // Talking to the brain and to Wikipedia.
+    var json = System.Text.RegularExpressions.Regex.Replace(Brain.RequestJson(msgs), @"\s*([:,{}\[\]])\s*", "$1");
+    Check(json.Contains("\"role\":\"system\"") && json.Contains("\"max_tokens\":320") && json.Contains("\"stream\":false"), "request to the brain");
+    Check(Brain.ReplyFrom("{\"id\":\"x\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hello there.\"},\"finish_reason\":\"stop\"}]}") == "Hello there.", "reply from the brain read");
+    Check(Brain.FirstTitle("{\"batchcomplete\":\"\",\"query\":{\"searchinfo\":{\"totalhits\":5},\"search\":[{\"ns\":0,\"title\":\"Purr\",\"pageid\":1},{\"ns\":0,\"title\":\"Cat\"}]}}") == "Purr", "Wikipedia search read");
+    var l = new Lookup{ Question="Why do cats purr" };
+    Brain.FillSummary(l, "Purr", "{\"type\":\"standard\",\"title\":\"Purr\",\"extract\":\"A purr is a tonal fluttering sound made by cats.\",\"content_urls\":{\"desktop\":{\"page\":\"https://en.wikipedia.org/wiki/Purr\"}}}");
+    Check(l.Extract.StartsWith("A purr") && l.Url == "https://en.wikipedia.org/wiki/Purr", "Wikipedia summary read");
+    var dis = new Lookup(); Brain.FillSummary(dis, "Mercury", "{\"type\":\"disambiguation\",\"title\":\"Mercury\",\"extract\":\"Mercury may refer to...\"}");
+    Check(dis.Extract == null, "a 'may refer to' page isn't used");
+    var saved = Storage.Decode(Storage.Encode(new Journal{ Entries = new List<Entry>{ new Entry{ Text="x", FidoNotes = new List<FidoNote>{ note } } } }, null), null);
+    Check(saved.Entries[0].FidoNotes.Count == 1 && saved.Entries[0].FidoNotes[0].Sources.Count == 1, "Fido's notes saved with the entry");
+    return fails;
+  }
+}

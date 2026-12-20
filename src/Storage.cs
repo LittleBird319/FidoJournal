@@ -84,6 +84,12 @@ namespace Fido
         [DataMember(Order = 47)] public string EmailAddress;
         [DataMember(Order = 48)] public string EmailPassword;          // locked to this Windows account
         [DataMember(Order = 49)] public List<string> EmailFrom = new List<string>();
+        // Fido's thoughts.
+        [DataMember(Order = 50)] public string BrainModel = "qwen2.5-7b";
+        [DataMember(Order = 51)] public bool ThoughtsOfferOff;
+        [DataMember(Order = 52)] public bool LookUpOff;
+        [DataMember(Order = 53)] public string FidoVoiceName;
+        [DataMember(Order = 54)] public bool OpinionNoticeShown;
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -159,6 +165,7 @@ namespace Fido
                 foreach (var e in j.Entries)
                 {
                     if (e.Attachments == null) e.Attachments = new List<Attachment>();
+                    if (e.FidoNotes == null) e.FidoNotes = new List<FidoNote>();
                     if (e.Tags == null) e.Tags = new List<string>();
                     if (e.QuoteIds == null) e.QuoteIds = new List<string>();
                     if (string.IsNullOrEmpty(e.Fingerprint)) e.Fingerprint = Fingerprint.Of(e.When, e.Text);
@@ -311,6 +318,7 @@ namespace Fido
                     if (s.SayAs == null) s.SayAs = new List<string>();
                     if (s.RecentEmoji == null) s.RecentEmoji = new List<string>();
                     if (s.EmailFrom == null) s.EmailFrom = new List<string>();
+                    if (string.IsNullOrEmpty(s.BrainModel)) s.BrainModel = "qwen2.5-7b";
                     if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
                     if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
                     if (s.NagMinutes <= 0) s.NagMinutes = 5;

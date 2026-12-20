@@ -35,6 +35,8 @@ namespace Fido
         readonly MastodonSync _mastodon = new MastodonSync();
         readonly EmailSync _email = new EmailSync();
         TelegramListener _telegram;
+        readonly System.Windows.Forms.Timer _idleTimer = new System.Windows.Forms.Timer { Interval = 60000 };
+        bool _thinking;
         readonly System.Windows.Forms.Timer _syncTimer = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
         readonly NotifyIcon _tray = new NotifyIcon();
         bool _unlocked, _exiting, _startHidden, _trayMode;
@@ -75,6 +77,9 @@ namespace Fido
             _list.DoubleClick += (s, e) => EditSelected();
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             _telegram = new TelegramListener(app, this);
+            FidoVoice.VoiceName = app.FidoVoiceName;
+            _idleTimer.Tick += (s, e) => { if (!_thinking) Brain.StopIfIdle(TimeSpan.FromMinutes(15)); };
+            _idleTimer.Start();
             _syncTimer.Tick += (s, e) => { if (_unlocked) { _mastodon.Run(this, _app, _journal, true); _email.Run(this, _app, _journal, true); } };
             SetUpTray();
         }
@@ -150,6 +155,8 @@ namespace Fido
         void ExitFully()
         {
             _exiting = true;
+            Brain.Stop();
+            FidoVoice.Stop();
             _telegram.Stop();
             Audio.StopPlaying();
             _tray.Visible = false;
@@ -189,13 +196,16 @@ namespace Fido
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
+            Add("Fi&do", "&What do you think? (Fido's thoughts on this entry)", Keys.Control | Keys.T, "Ctrl+T", () => { var e = Selected; if (e != null) Think(e, true); });
+            Add("Fi&do", "&Remove Fido's last thought from this entry", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
+            Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
             Add("&Go", "Check &email now", Keys.Control | Keys.Shift | Keys.E, "Ctrl+Shift+E", () => { if (!EmailUi.Connected(_app)) Speech.Say("Email isn't set up. Set it up in Settings, Connections."); else _email.Run(this, _app, _journal, false); });
             Add("&Go", "Check Mastodon &now", Keys.Control | Keys.Shift | Keys.M, "Ctrl+Shift+M", () => { if (!MastodonSync.Connected(_app)) Speech.Say("Mastodon isn't connected. Connect it in Settings, Connections."); else _mastodon.Run(this, _app, _journal, false); });
             Add("&Go", "On &this day", Keys.Control | Keys.D, "Ctrl+D", OnThisDay);
             Add("&Go", "View &quotes", Keys.Control | Keys.Shift | Keys.Q, "Ctrl+Shift+Q", ViewQuotes);
-            Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", MissingTimes);
+            Add("&Go", "Entries &missing a time", Keys.Control | Keys.Shift | Keys.Y, "Ctrl+Shift+Y", MissingTimes);
             Add("&Go", "&Newest entry", Keys.Control | Keys.Home, "Ctrl+Home", () => Select(0));
             Add("&Go", "&Oldest entry", Keys.Control | Keys.End, "Ctrl+End", () => Select(_shown.Count - 1));
             Add("&Go", "Previous mont&h", Keys.Control | Keys.PageDown, "Ctrl+Page Down", () => JumpMonth(-1));
@@ -345,6 +355,7 @@ namespace Fido
                     Sounds.Play(Sound.Saved);
                     Speech.Say("Entry saved." + (_journal.Inbox.Count > 0 ? " " + DateText.Count(_journal.Inbox.Count, "more is", "more are") + " waiting." : ""));
                     OfferEvents(chosen);
+                    Think(chosen, false);
                 }
                 if (_journal.Inbox.Count == 0) return;
             }
@@ -443,6 +454,7 @@ namespace Fido
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
+            foreach (var n in e.FidoNotes) parts.Add("Fido said: " + Thoughts.NoteText(n));
             if (e.Attachments.Count > 0) parts.Add((e.Attachments.Count == 1 ? "Attachment: " + e.Attachments[0].Name : DateText.Count(e.Attachments.Count, "attachment", "attachments")) + ", Control P opens");
             return string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('.', ' ')).Where(p => p.Length > 0)) + ".";
         }
@@ -462,6 +474,7 @@ namespace Fido
                 var q = j.FindQuote(id);
                 if (q != null) { lines.Add(""); lines.Add("Quote: " + QuoteDialog.Line(q)); }
             }
+            foreach (var n in e.FidoNotes) { lines.Add(""); lines.Add("Fido said, " + DateText.DateAndTime(n.When) + ": " + Thoughts.NoteText(n)); }
             return string.Join("\r\n", lines).Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
 
@@ -527,6 +540,7 @@ namespace Fido
                 Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
+                Think(e, false);
             }
         }
 
@@ -544,6 +558,7 @@ namespace Fido
                 Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
+                Think(e, false);
             }
         }
 
@@ -565,6 +580,64 @@ namespace Fido
                 Reminders.Add(ev, this);
                 Speech.Say("Added to your calendar: " + ev.Title + ", " + ev.WhenText(ev.Start) + ".");
             }
+        }
+
+        /// <summary>
+        /// Fido's thoughts on an entry, from its brain on this computer: an opinion based on earlier entries, and answers
+        /// to things the user wondered about (from Wikipedia, with the source). Asked: always answers. Not asked (after
+        /// saving): speaks up only when an earlier entry matches well or there's a question, and only if the brain is here.
+        /// </summary>
+        void Think(Entry entry, bool asked)
+        {
+            if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
+            if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
+            if (asked && !ThoughtsUi.Ensure(this, _app)) return;
+            if (!_app.OpinionNoticeShown) { _app.OpinionNoticeShown = true; Storage.SaveAppSettings(_app); ThoughtsUi.ShowNotice(this); }
+            var related = Thoughts.Relevant(_journal, entry, 6);
+            var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Wonders(entry.Text);
+            if (!asked && !Thoughts.WorthOffering(related, wonders)) return;
+            _thinking = true;
+            if (asked) Speech.Say("Fido is thinking. This can take a little while.", false);
+            string model = _app.BrainModel;
+            new System.Threading.Thread(() =>
+            {
+                FidoNote note = null; Exception failed = null;
+                try
+                {
+                    var lookups = wonders.Select(Brain.LookUp).ToList();
+                    var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now), System.Threading.CancellationToken.None);
+                    note = Thoughts.Note(reply, lookups);
+                }
+                catch (Exception ex) { failed = ex; }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        _thinking = false;
+                        if (failed != null) { if (asked) SpeechUi.Problem(this, failed); return; }
+                        if (note == null || note.Text.Length == 0) { if (asked) Speech.Say("Fido didn't have anything to say."); return; }
+                        if (!_journal.Entries.Contains(entry)) return;
+                        entry.FidoNotes.Add(note);
+                        Save();
+                        Refill(Selected ?? entry);
+                        Sounds.Play(Sound.Words);
+                        string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.NoteText(note);
+                        if (!FidoVoice.Say(words)) Speech.Say(words, false);
+                    }));
+                }
+                catch { _thinking = false; }
+            }) { IsBackground = true }.Start();
+        }
+
+        void RemoveThought()
+        {
+            var e = Selected;
+            if (e == null) return;
+            if (e.FidoNotes.Count == 0) { Speech.Say("Fido hasn't said anything about this entry."); return; }
+            if (!Ui.YesNo(this, "Remove Fido's last thought from this entry? \r\n\r\n" + Thoughts.NoteText(e.FidoNotes.Last()), true)) return;
+            e.FidoNotes.RemoveAt(e.FidoNotes.Count - 1);
+            Save(); Refill(e);
+            Speech.Say("Removed.");
         }
 
         void NewEvent()

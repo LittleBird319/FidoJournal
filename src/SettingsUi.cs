@@ -29,6 +29,10 @@ namespace Fido
         readonly CheckBox _tgReminders = new CheckBox { Text = "Send my &reminders to Telegram too", AutoSize = true };
         public bool TelegramChanged, MastodonConnected, EmailConnected;
         readonly Label _emailNow = new Label { AutoSize = false };
+        readonly ComboBox _brain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly CheckBox _offer = new CheckBox { Text = "Fido may &offer a thought after I save an entry", AutoSize = true };
+        readonly CheckBox _lookUp = new CheckBox { Text = "&Look up things I wonder about on Wikipedia (only the question is sent)", AutoSize = true };
+        readonly ComboBox _voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
         readonly TextBox _fillerWords = new TextBox();
@@ -109,6 +113,15 @@ namespace Fido
             con.AddRow("", eConnect); eConnect.AccessibleName = "Set up email";
             var eOff = new Button { Text = "Disconnect emai&l" };
             con.AddRow("", eOff); eOff.AccessibleName = "Disconnect email";
+            var th = Page("Fido's thoughts");
+            th.AddRow("Fido's &brain:", _brain);
+            var getBrain = new Button { Text = "&Download the brain now" };
+            th.AddRow("", getBrain); getBrain.AccessibleName = "Download the brain now";
+            th.AddWide(_offer);
+            th.AddWide(_lookUp);
+            th.AddRow("Fido speaks &through:", _voice);
+            var notice = new Button { Text = "&About Fido's opinions" };
+            th.AddRow("", notice); notice.AccessibleName = "About Fido's opinions";
             var bk = Page("Backups");
             bk.AddWide(_backups);
             bk.AddRow("Backup &folder (empty: a Backups folder beside the journal):", _backupFolder);
@@ -131,6 +144,14 @@ namespace Fido
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
             _celsius.Checked = app.Celsius;
+            foreach (var m in Brain.Models) _brain.Items.Add(m.Name + ": " + m.Description + (Brain.HasModel(m.Id) ? " Downloaded." : ""));
+            _brain.SelectedIndex = Math.Max(0, Array.FindIndex(Brain.Models, m => m.Id == app.BrainModel));
+            _offer.Checked = !app.ThoughtsOfferOff; _lookUp.Checked = !app.LookUpOff;
+            _voice.Items.Add("My screen reader");
+            foreach (var v in FidoVoice.Voices()) _voice.Items.Add(v);
+            _voice.SelectedIndex = Math.Max(0, string.IsNullOrEmpty(app.FidoVoiceName) ? 0 : _voice.Items.IndexOf(app.FidoVoiceName));
+            getBrain.Click += (s, e) => { app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id; if (Brain.Ready(app.BrainModel)) Speech.Say("That brain is already downloaded."); else ThoughtsUi.Ensure(this, app); };
+            notice.Click += (s, e) => ThoughtsUi.ShowNotice(this);
             _mastoNow.Width = _tgNow.Width = RowLayout.TextWidth; _mastoNow.Height = _tgNow.Height = 22;
             _mastoServer.Text = app.MastodonServer ?? "";
             _mastoBookmarks.Checked = !app.MastodonBookmarksOff; _mastoFavorites.Checked = !app.MastodonFavoritesOff;
@@ -221,7 +242,7 @@ namespace Fido
                 TimeSpan t;
                 if (!DateText.TryTime(_defaultTime.Text, out t)) { _tabs.SelectedIndex = 0; Ui.Problem(this, "Fido couldn't read the time for imported entries. Try something like 12:00 PM."); _defaultTime.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 string folder = _backupFolder.Text.Trim();
-                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 5; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
+                if (folder.Length > 0) { try { Directory.CreateDirectory(folder); } catch { _tabs.SelectedIndex = 6; Ui.Problem(this, "Fido can't use that backup folder. Choose another, or leave it empty."); e.Cancel = true; DialogResult = DialogResult.None; return; } }
                 TimeSpan morning; int nag;
                 if (!DateText.TryTime(_morning.Text, out morning)) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Fido couldn't read the time for morning reminders. Try something like 8:00 AM."); _morning.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
                 if (!int.TryParse(_nag.Text.Trim(), out nag) || nag < 1 || nag > 120) { _tabs.SelectedIndex = 2; Ui.Problem(this, "Choose a number of minutes from 1 to 120."); _nag.Focus(); e.Cancel = true; DialogResult = DialogResult.None; return; }
@@ -238,6 +259,10 @@ namespace Fido
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
                 _app.Celsius = _celsius.Checked;
+                _app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id;
+                _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked;
+                _app.FidoVoiceName = _voice.SelectedIndex <= 0 ? null : (string)_voice.SelectedItem;
+                FidoVoice.VoiceName = _app.FidoVoiceName;
                 _app.MastodonBookmarksOff = !_mastoBookmarks.Checked; _app.MastodonFavoritesOff = !_mastoFavorites.Checked;
                 _app.TelegramRemindersOff = !_tgReminders.Checked;
                 _app.WeatherAuto = _weatherAuto.Checked;

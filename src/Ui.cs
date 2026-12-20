@@ -278,8 +278,8 @@ namespace Fido
 
         public const string NoAdvice =
             "Fido is a diary. It is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, " +
-            "and it is not allowed to act like one. When Fido talks with you, it asks questions and remembers what you've " +
-            "written, but it never gives medical, mental health, legal, financial or other professional advice. " +
+            "and it is not allowed to act like one. Fido may share opinions based on what you've written, but it never gives medical, " +
+            "mental health, legal, financial or other professional advice, and like any AI it can make mistakes. " +
             "If you need that kind of help, please reach out to a qualified person.\r\n\r\n" +
             "Everything you write stays on this computer. Fido doesn't send your journal anywhere.";
     }

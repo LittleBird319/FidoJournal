@@ -7,6 +7,23 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.2
+- Fido's thoughts (the talking diary): on an entry, Ctrl+T asks Fido what it thinks. Fido reads the entry and
+  earlier entries like it, and shares an opinion as a friend would: for example, that something didn't go well
+  the last time, with the date. If you wrote "I wonder..." or asked a question, Fido looks it up on Wikipedia
+  and names the source. Fido's thoughts are kept under the entry, never mixed into your words; Ctrl+Shift+T
+  removes the last one.
+- After you save an entry, Fido sometimes offers a thought on its own, when an earlier entry is a good match
+  or you wondered about something. Turn that off in Settings, Fido's thoughts.
+- Fido's brain is a small AI that runs on your computer, so your journal is never sent anywhere. The first
+  time, Fido downloads it (once): Smarter (about 4.7 GB) or Quicker (about 1.9 GB). Only the words of a
+  question go to Wikipedia, and that can be turned off.
+- Fido can speak its thoughts through your screen reader or a Windows voice (Settings, Fido's thoughts).
+- Fido, About Fido's opinions explains what they are: like any AI, Fido can make mistakes; what you do with its
+  opinions is always your choice, and the creator isn't responsible for decisions made from them; Fido is never
+  a professional.
+- "Entries missing a time" moved to Ctrl+Shift+Y.
+
 What's new in 1.1
 - Attachments: in an entry, F8 opens its attachments. Add files of any kind (pictures, recordings, PDFs,
   documents), describe each one with F2 so it makes sense later, open one with Enter (audio plays in Fido;
