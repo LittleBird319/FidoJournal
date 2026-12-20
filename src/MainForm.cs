@@ -179,7 +179,7 @@ namespace Fido
             Add("&File", "&New entry", Keys.Control | Keys.N, "Ctrl+N", NewEntry);
             Add("&File", "Add a &quote", Keys.Control | Keys.Q, "Ctrl+Q", () => QuotesWindow.NewQuote(this, _journal, Save));
             Add("&File", "New entry by &voice", Keys.Control | Keys.R, "Ctrl+R", () => NewEntry(true));
-            Add("&File", "&Play this entry's recording", Keys.Control | Keys.P, "Ctrl+P", PlayRecording);
+            Add("&File", "&Open this entry's attachments", Keys.Control | Keys.P, "Ctrl+P", PlayRecording);
             Add("&File", "New &event", Keys.Control | Keys.E, "Ctrl+E", NewEvent);
             Add("&File", "&Attach a quote to this entry", Keys.Control | Keys.Shift | Keys.A, "Ctrl+Shift+A", AttachQuote);
             Add("&File", "&Import a diary", Keys.Control | Keys.I, "Ctrl+I", Import);
@@ -443,7 +443,7 @@ namespace Fido
             parts.Add(System.Text.RegularExpressions.Regex.Replace(e.Text ?? "", @"\s*\n\s*", " ").Trim());
             if (e.Tags.Count > 0) parts.Add("Tags: " + string.Join(", ", e.Tags));
             foreach (var id in e.QuoteIds) { var q = j.FindQuote(id); if (q != null) parts.Add("Quote: " + QuoteDialog.Line(q)); }
-            if (e.Attachments.Count > 0) parts.Add(DateText.Count(e.Attachments.Count, "recording", "recordings") + ", Control P plays");
+            if (e.Attachments.Count > 0) parts.Add((e.Attachments.Count == 1 ? "Attachment: " + e.Attachments[0].Name : DateText.Count(e.Attachments.Count, "attachment", "attachments")) + ", Control P opens");
             return string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)).Select(p => p.TrimEnd('.', ' ')).Where(p => p.Length > 0)) + ".";
         }
 
@@ -587,21 +587,29 @@ namespace Fido
             }
         }
 
+        /// <summary>Ctrl+P: one attachment opens (or plays) straight away; several open the attachments window.</summary>
         void PlayRecording()
         {
             var e = Selected;
             if (e == null) return;
             if (Audio.Playing) { Audio.StopPlaying(); Speech.Say("Stopped."); return; }
-            if (e.Attachments.Count == 0) { Speech.Say("This entry has no recording."); return; }
-            var a = e.Attachments[0];
-            if (e.Attachments.Count > 1)
+            if (e.Attachments.Count == 0) { Speech.Say("This entry has no attachments. Open the entry and press F8 to add some."); return; }
+            var items = e.Attachments.Select(a => new AttachmentItem { Saved = a, Name = a.Name }).ToList();
+            if (items.Count == 1) { Attachments.Open(this, items[0], _app.JournalFile, _password); return; }
+            using (var w = new AttachmentsWindow(items, _app.JournalFile, _password, "Attachments"))
             {
-                int c = Ui.Choose(this, "Play a recording", "Which one?", e.Attachments.Select(x => x.Name).ToArray());
-                if (c < 0) return;
-                a = e.Attachments[c];
+                w.ShowDialog(this);
+                if (!w.Changed) return;
+                var kept = new List<Attachment>();
+                foreach (var it in items)
+                {
+                    if (!it.IsPending) { it.Saved.Name = it.Name; kept.Add(it.Saved); }
+                    else try { kept.Add(Media.Add(_app.JournalFile, _password, it.PendingPath, it.Name)); } catch (Exception ex) { Ui.Problem(this, it.Name + " couldn't be attached: " + ex.Message); }
+                }
+                e.Attachments = kept;
+                foreach (var r in w.Removed) Media.Delete(_app.JournalFile, r);
+                Save(); Refill(e);
             }
-            try { bool temp; var file = Media.Playable(_app.JournalFile, _password, a, out temp); Audio.Play(file, temp); }
-            catch (Exception ex) { Ui.Problem(this, "The recording couldn't be played: " + ex.Message); }
         }
 
         void DeleteSelected()

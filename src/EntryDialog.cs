@@ -40,8 +40,11 @@ namespace Fido
         readonly Button _spell = new Button { Text = "Chec&k spelling (F7)" };
         readonly Button _emoji = new Button { Text = "Insert an emo&ji (Ctrl+J)" };
         TextBox _lastBox;
-        /// <summary>Recordings and audio files added in this window, kept with the entry only if it's saved.</summary>
-        readonly List<KeyValuePair<string, string>> _pending = new List<KeyValuePair<string, string>>();
+        /// <summary>The entry's attachments as they'll be when it's saved: kept ones, and files added in this window.</summary>
+        List<AttachmentItem> _attachments;
+        readonly List<Attachment> _removedAttachments = new List<Attachment>();
+        readonly Button _attach = new Button { Text = "Attachments (F8)" };
+        int PendingCount { get { return _attachments.Count(a => a.IsPending); } }
         readonly List<string> _temporary = new List<string>();
         CancellationTokenSource _transcribing;
         public bool StartRecordingWhenShown;
@@ -53,6 +56,7 @@ namespace Fido
             _journal = journal;
             _entry = entry;
             _ctx = ctx ?? new EntryContext();
+            _attachments = entry.Attachments.Select(a => new AttachmentItem { Saved = a, Name = a.Name }).ToList();
             _lookForMusic = isNew && !_ctx.App.MusicAutoOff;
             AddRow("&Date:", _date);
             AddRow("T&ime:", _time);
@@ -72,6 +76,7 @@ namespace Fido
             AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
             AddRow("", _spell); _spell.AccessibleName = "Check spelling";
             AddRow("", _emoji); _emoji.AccessibleName = "Insert an emoji";
+            AddRow("", _attach); _attach.AccessibleName = "Attachments";
             AddButton("Sa&ve", DialogResult.OK);
             AddButton("Cancel", DialogResult.Cancel);
             AcceptButton = null; // Enter makes a new line in the entry; Ctrl+S or Save saves.
@@ -96,9 +101,11 @@ namespace Fido
             _transcribeFile.Click += (s, e) => TranscribeFile();
             _spell.Click += (s, e) => CheckSpelling();
             _emoji.Click += (s, e) => EmojiPicker.InsertInto(this, _lastBox ?? _text);
+            _attach.Click += (s, e) => EditAttachments();
             foreach (var tb in new[] { _text, _tags, _doingDetail, _otherFeeling, _music, _weather }) { var box = tb; box.Enter += (s, e) => _lastBox = box; }
             FormClosed += (s, e) => { if (Audio.Recording) Audio.CancelRecording(); if (_transcribing != null) _transcribing.Cancel(); foreach (var f in _temporary) { try { System.IO.File.Delete(f); } catch { } } };
             DoingChanged(); FeelingChanged();
+            UpdateAttachButton();
             _original = Snapshot();
             // A new entry starts in the writing field; an existing one at the date. Set before the window appears, and again
             // once it's shown, because Windows otherwise puts the focus on the first field.
@@ -263,7 +270,7 @@ namespace Fido
                 _record.Text = "Re&cord (Ctrl+R)";
                 if (file == null || length.TotalSeconds < 0.7) { Speech.Say("That recording was too short."); return; }
                 _temporary.Add(file);
-                _pending.Add(new KeyValuePair<string, string>(file, "Recording, " + DateText.DateAndTime(DateTime.Now)));
+                _attachments.Add(new AttachmentItem { PendingPath = file, Name = "Recording, " + DateText.DateAndTime(DateTime.Now) });
                 Transcribe(file, length.TotalSeconds > 45);
                 return;
             }
@@ -287,7 +294,7 @@ namespace Fido
                 file = d.FileName;
             }
             if (!SpeechUi.Ensure(this, _ctx.App)) return;
-            _pending.Add(new KeyValuePair<string, string>(file, System.IO.Path.GetFileName(file)));
+            _attachments.Add(new AttachmentItem { PendingPath = file, Name = Attachments.NameFor(file) });
             Transcribe(file, true);
         }
 
@@ -336,14 +343,26 @@ namespace Fido
             string file = null; bool temp = false;
             try
             {
-                if (_pending.Count > 0) file = _pending[_pending.Count - 1].Key;
-                else if (_entry.Attachments.Count > 0) file = Media.Playable(_ctx.JournalFile, _ctx.Password, _entry.Attachments[_entry.Attachments.Count - 1], out temp);
+                var last = _attachments.LastOrDefault(a => Attachments.IsAudio(a.Extension));
+                if (last != null) file = last.IsPending ? last.PendingPath : Media.Playable(_ctx.JournalFile, _ctx.Password, last.Saved, out temp);
             }
             catch (Exception ex) { Ui.Problem(this, ex.Message); return; }
             if (file == null) { Speech.Say("This entry has no recording."); return; }
             if (Audio.Playing) { Audio.StopPlaying(); return; }
             Audio.Play(file, temp);
         }
+
+        void EditAttachments()
+        {
+            using (var w = new AttachmentsWindow(_attachments, _ctx.JournalFile, _ctx.Password, "Attachments for this entry"))
+            {
+                w.ShowDialog(this);
+                _removedAttachments.AddRange(w.Removed);
+            }
+            UpdateAttachButton();
+        }
+
+        void UpdateAttachButton() { _attach.Text = "Attachments (F8)" + (_attachments.Count > 0 ? ": " + _attachments.Count : ""); }
 
         void CheckSpelling()
         {
@@ -358,7 +377,7 @@ namespace Fido
 
         string Snapshot()
         {
-            return string.Join("\u0001", _pending.Count.ToString(), _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _weather.Text, _text.Text);
+            return string.Join("\u0001", string.Join("|", _attachments.Select(a => a.Name)) + _removedAttachments.Count, _date.Text, _time.Text, _doing.SelectedIndex.ToString(), _doingDetail.Text, _feeling.SelectedIndex.ToString(), _otherFeeling.Text, _music.Text, _tags.Text, _weather.Text, _text.Text);
         }
 
         bool Changed { get { return Snapshot() != _original; } }
@@ -373,6 +392,7 @@ namespace Fido
                 if (keyData == (Keys.Control | (Keys.D1 + i)) || keyData == (Keys.Control | (Keys.NumPad1 + i))) { fields[i].Focus(); return true; }
             if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }
             if (keyData == Keys.F7) { CheckSpelling(); return true; }
+            if (keyData == Keys.F8) { EditAttachments(); return true; }
             if (keyData == (Keys.Control | Keys.J)) { EmojiPicker.InsertInto(this, ActiveControl as TextBox ?? _lastBox ?? _text); return true; }
             if (keyData == (Keys.Control | Keys.P)) { PlayNewest(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -406,14 +426,17 @@ namespace Fido
             _entry.Text = _text.Text.Replace("\r\n", "\n").TrimEnd();
             _entry.Changed = DateTime.Now;
             _entry.Fingerprint = Fingerprint.Of(_entry.When, _entry.Text);
-            foreach (var p in _pending)
+            var kept = new List<Attachment>();
+            foreach (var a in _attachments)
             {
-                bool isRecording = p.Value.StartsWith("Recording");
-                if (isRecording && _ctx.App.DiscardRecordings) continue;
-                try { _entry.Attachments.Add(Media.Add(_ctx.JournalFile, _ctx.Password, p.Key, p.Value)); }
-                catch (Exception ex) { Ui.Problem(this, "The recording couldn't be kept with the entry: " + ex.Message + " Your words are saved."); }
+                if (!a.IsPending) { a.Saved.Name = a.Name; kept.Add(a.Saved); continue; }
+                if (a.Name.StartsWith("Recording, ") && _ctx.App.DiscardRecordings) continue;
+                try { var added = Media.Add(_ctx.JournalFile, _ctx.Password, a.PendingPath, a.Name); kept.Add(added); a.Saved = added; a.PendingPath = null; }
+                catch (Exception ex) { Ui.Problem(this, a.Name + " couldn't be kept with the entry: " + ex.Message + " Your words are saved."); }
             }
-            _pending.Clear();
+            _entry.Attachments = kept;
+            foreach (var r in _removedAttachments) Media.Delete(_ctx.JournalFile, r);
+            _removedAttachments.Clear();
             return true;
         }
 

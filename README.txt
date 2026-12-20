@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.1
+- Attachments: in an entry, F8 opens its attachments. Add files of any kind (pictures, recordings, PDFs,
+  documents), describe each one with F2 so it makes sense later, open one with Enter (audio plays in Fido;
+  the same key stops it), and remove one with Delete. Changes are kept when you save the entry.
+- In the main window, Ctrl+P opens the entry's attachment, or the list of them when there are several.
+  The list of entries says what's attached.
+
 What's new in 1.0
 - Email: give Fido its own Gmail address (Settings, Connections, Set up email walks you through it). Mail you
   send from your own addresses becomes an entry: the subject and your words, without signatures and quoted

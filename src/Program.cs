@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Fido")]
 [assembly: System.Reflection.AssemblyProduct("Fido")]
 [assembly: System.Reflection.AssemblyDescription("A private journal that stays on your computer. Your secrets are safe with me.")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace Fido
 {
@@ -16,7 +16,7 @@ namespace Fido
     {
         // Version numbers go 0.1, 0.2 ... 0.9, then 1.0, 1.1 ... 1.9, then 2.0, and so on.
         // Keep AssemblyVersion above in step (0.2 is written 0.2.0.0 there).
-        public const string VersionNumber = "1.0";
+        public const string VersionNumber = "1.1";
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
@@ -39,6 +39,7 @@ namespace Fido
                 if (!tray) showSignal.Set();
                 return;
             }
+            Attachments.CleanTemporary();
             var app = Storage.LoadAppSettings();
             Sounds.Off = app.SoundsOff;
             Speech.SetSayAs(app.SayAs);
@@ -53,6 +54,8 @@ namespace Fido
                 }
             }) { IsBackground = true }.Start();
             Application.Run(form);
+            Audio.StopPlaying();
+            Attachments.CleanTemporary();
             GC.KeepAlive(running);
         }
 
