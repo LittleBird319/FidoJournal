@@ -7,6 +7,14 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.5
+- Fixed: Fido could wait forever on a web site that answered very slowly, and never answer you. Every web read now
+  has a time limit, the lookups run side by side, and Fido stops waiting for them after a minute.
+- Fixed: a short entry that asks Fido something, like "Fido, look up Luke 1:35 on Bible Gateway", was ignored unless
+  you pressed Ctrl+T. Anything you ask him outright is now always answered.
+- Naming a site anywhere in what you wrote ("Look it up on Bible Gateway") now counts, and "John 3" alone no longer
+  sends Fido to the Bible.
+
 What's new in 2.4
 - Fido now asks for web pages the way a browser does, because sites like Bible Gateway turn away unknown programs.
   If a lookup still fails, Fido tells you why (for example, that the site answered with an error).

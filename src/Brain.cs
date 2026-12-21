@@ -295,6 +295,12 @@ namespace Fido
             return null;
         }
 
+        public static string TitleOf(string html)
+        {
+            var t = Regex.Match(html ?? "", @"<title[^>]*>(.*?)</title>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            return t.Success ? Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(t.Groups[1].Value, "<[^>]+>", "")), @"\s+", " ").Trim() : null;
+        }
+
         /// <summary>The readable words on a web page, and its title.</summary>
         public static string PageText(string html, out string title)
         {
@@ -407,7 +413,12 @@ namespace Fido
         public static string BibleText(string html)
         {
             if (string.IsNullOrEmpty(html)) return "";
-            string h = Regex.Replace(html, @"<(script|style)\b.*?</\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            // Cut the page down first: the passage is near the start of the part that matters, and a whole page is large.
+            int at = html.IndexOf("passage-text", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) at = html.IndexOf("bible-item-text", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return "";
+            string h = html.Substring(at, Math.Min(html.Length - at, 60000));
+            h = Regex.Replace(h, @"<(script|style)\b.*?</\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
             h = Regex.Replace(h, @"<sup\b[^>]*>.*?</sup>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);   // footnote and cross-reference marks
             string part = null;
             int i = h.IndexOf("passage-text", StringComparison.OrdinalIgnoreCase);
@@ -448,8 +459,8 @@ namespace Fido
                     url = "https://www.biblegateway.com/quicksearch/?quicksearch=" + Uri.EscapeDataString(words) + "&version=" + rule.Version + "&searchtype=all";
                 }
                 string html = Net.GetPage(url);
-                string text = BibleText(html), title;
-                PageText(html, out title);
+                string text = BibleText(html);
+                string title = TitleOf(html);
                 if (text.Length < 20) { l.Problem = "the page came back, but Fido couldn't find any verse text on it"; return l; }
                 l.Title = string.IsNullOrWhiteSpace(title) ? (reference ?? "Bible Gateway") : title; l.Extract = text; l.Url = url;
             }
@@ -461,7 +472,8 @@ namespace Fido
         public static bool Wants(string question, SiteRule rule)
         {
             if (NamesSite(question, rule.Host) || (question ?? "").ToLowerInvariant().Replace(" ", "").Contains(SiteWord(rule.Host))) return true;
-            return rule.IsBible && BibleRef(question) != null;
+            var r = BibleRef(question);
+            return rule.IsBible && r != null && r.Contains(":");   // a verse, not just "John 3" (which might be John, three times)
         }
 
         public static string FirstTitle(string searchJson)

@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,6 +44,8 @@ namespace Fido
             var r = (HttpWebRequest)WebRequest.Create(url);
             r.UserAgent = Agent; r.Timeout = timeoutMs; r.ReadWriteTimeout = timeoutMs;
             if (bearer != null) r.Headers[HttpRequestHeader.Authorization] = "Bearer " + bearer;
+            // The timeouts above apply to each wait; this one stops the whole request, so a reply that trickles in forever can't hang Fido.
+            using (var deadline = new Timer(x => { try { r.Abort(); } catch { } }, null, timeoutMs * 2, Timeout.Infinite))
             using (var resp = (HttpWebResponse)r.GetResponse())
             using (var s = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
             {
@@ -64,10 +67,15 @@ namespace Fido
                 r.Headers[HttpRequestHeader.AcceptLanguage] = "en-US,en;q=0.9";
                 r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
                 r.Timeout = timeoutMs; r.ReadWriteTimeout = timeoutMs;
+                using (var deadline = new Timer(x => { try { r.Abort(); } catch { } }, null, timeoutMs, Timeout.Infinite))   // the whole request, not each wait
                 using (var resp = (HttpWebResponse)r.GetResponse())
                 using (var st = resp.GetResponseStream())
                 using (var rd = new StreamReader(st, Encoding.UTF8))
-                    return rd.ReadToEnd();
+                {
+                    var sb = new StringBuilder(); var buf = new char[8192]; int n;
+                    while ((n = rd.Read(buf, 0, buf.Length)) > 0) { sb.Append(buf, 0, n); if (sb.Length > 3000000) break; }   // a page is never bigger than this to Fido
+                    return sb.ToString();
+                }
             }
             catch (WebException ex)
             {

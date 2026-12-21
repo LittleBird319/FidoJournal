@@ -669,15 +669,23 @@ namespace Fido
                 var last = Thoughts.Thread(entry).LastOrDefault();
                 if (!asked || last == null || !last.FromUser) { if (asked) Speech.Say("That's Fido's own entry. To answer it, press Control Shift F."); return; }
             }
+            // Something you asked Fido outright ("Fido, look up Luke 1:35") is always answered, even in a short entry, and even if his unprompted thoughts are off.
+            bool promoted = false;
+            if (!asked && !_app.LookUpOff && Brain.Ready(_app.BrainModel))
+            {
+                var lastMsg = Thoughts.Thread(entry).LastOrDefault();
+                if (Thoughts.Requests(lastMsg != null && lastMsg.FromUser ? lastMsg.Text : entry.Text).Count > 0) { asked = true; promoted = true; }
+            }
             if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
             if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
             if (asked && !ThoughtsUi.Ensure(this, _app)) return;
             if (!_app.OpinionNoticeShown) { _app.OpinionNoticeShown = true; Storage.SaveAppSettings(_app); ThoughtsUi.ShowNotice(this); }
-            if (asked && _journal.Learning == null && _journal.Entries.Count(x => !Learn.IsFidos(x)) >= 5) OfferLearning(true);
+            if (asked && !promoted && _journal.Learning == null && _journal.Entries.Count(x => !Learn.IsFidos(x)) >= 5) OfferLearning(true);
             var related = Thoughts.Relevant(_journal, entry, 6);
             // Fido only looks something up (and gives a link) when the user asks him to: in the entry, or in their latest reply.
             var lastNote = Thoughts.Thread(entry).LastOrDefault();
-            var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Requests(lastNote != null && lastNote.FromUser ? lastNote.Text : entry.Text);
+            string askText = lastNote != null && lastNote.FromUser ? lastNote.Text : entry.Text;
+            var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Requests(askText);
             if (!asked && !Thoughts.WorthOffering(related, wonders)) return;
             _thinking = true;
             if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }
@@ -690,13 +698,22 @@ namespace Fido
                 FidoNote note = null; Exception failed = null;
                 try
                 {
-                    var lookups = new List<Lookup>();
+                    // Every lookup runs at once, and Fido waits for them no longer than a minute: a slow site can't keep him from answering.
+                    var jobs = new List<System.Threading.Tasks.Task<Lookup>>();
                     foreach (var w in wonders)
                     {
-                        var named = sites.Where(x => Brain.Wants(w, x)).ToList();
-                        if (named.Count == 0) lookups.Add(Brain.LookUp(w));          // no site named: Wikipedia, and then the sites you added
-                        foreach (var site in named.Count > 0 ? named : sites) lookups.Add(site.IsBible ? Brain.LookUpBible(w, site) : Brain.LookUpSite(w, site.Host));
+                        string q = w;
+                        var named = sites.Where(x => Brain.Wants(askText, x)).ToList();   // a site named anywhere in what you wrote, or a verse for a Bible
+                        if (named.Count == 0) jobs.Add(System.Threading.Tasks.Task.Run(() => Brain.LookUp(q)));   // none named: Wikipedia, then the sites you added
+                        foreach (var site in named.Count > 0 ? named : sites)
+                        {
+                            var st = site;
+                            jobs.Add(System.Threading.Tasks.Task.Run(() => st.IsBible ? Brain.LookUpBible(q, st) : Brain.LookUpSite(q, st.Host)));
+                        }
                     }
+                    try { System.Threading.Tasks.Task.WaitAll(jobs.ToArray(), 60000); } catch { }
+                    var lookups = jobs.Where(j => j.Status == System.Threading.Tasks.TaskStatus.RanToCompletion).Select(j => j.Result).ToList();
+                    if (lookups.Count < jobs.Count) lookups.Add(new Lookup { Question = wonders[0], Problem = "it took too long" });
                     if (lookups.Any(x => x.Extract != null)) lookups = lookups.Where(x => x.Extract != null).ToList();   // leave out searches that found nothing
                     var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None);
                     note = Thoughts.Note(reply, lookups);

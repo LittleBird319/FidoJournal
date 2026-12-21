@@ -274,7 +274,7 @@ namespace Fido
                 d.AddButton("OK", DialogResult.OK);
                 d.AddButton("Cancel", DialogResult.Cancel);
                 list.DoubleClick += (s, e) => d.DialogResult = DialogResult.OK;
-                d.Shown += (s, e) => { ForceForeground(d); list.Focus(); Speech.Say(label.Replace("&", "") + " " + items[0]); };
+                d.Shown += (s, e) => { ForceForeground(d); list.Focus(); if (items.Count > 0) Speech.Say(label.Replace("&", "") + " " + items[0]); };
                 return d.ShowDialog(owner) == DialogResult.OK ? list.SelectedIndex : -1;
             }
         }

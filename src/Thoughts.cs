@@ -152,7 +152,7 @@ namespace Fido
             {
                 sb.AppendLine();
                 sb.AppendLine("The conversation under this entry so far, oldest first:");
-                foreach (var n in thread) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, 1200));
+                foreach (var n in thread.Skip(Math.Max(0, thread.Count - 10))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, 1200));
                 if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
             }
             foreach (var l in lookups)
