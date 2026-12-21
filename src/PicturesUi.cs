@@ -73,7 +73,7 @@ namespace Fido
         {
             var unseen = Pictures.In(entry).Where(a => string.IsNullOrEmpty(a.Seen)).ToList();
             if (unseen.Count == 0 || _looking || !Brain.Ready(Brain.Eyes.Id)) { Think(entry, false); return; }
-            Look(unseen, false, () => { SayThought("Fido looked at your " + (unseen.Count == 1 ? "picture" : "pictures") + ". " + Pictures.Said(unseen)); Think(entry, false); });
+            Look(unseen, false, () => { string said = Pictures.Said(unseen); if (said.Length > 0) SayThought("Fido looked at your " + (unseen.Count == 1 ? "picture" : "pictures") + ". " + said); Think(entry, false); });
         }
 
         /// <summary>Ctrl+Shift+P: says what's in the selected entry's pictures, looking first if Fido hasn't yet.</summary>
@@ -109,7 +109,7 @@ namespace Fido
             var unseen = Pictures.In(e).Where(a => string.IsNullOrEmpty(a.Seen)).ToList();
             bool look = unseen.Count > 0 && !_looking && Brain.Ready(Brain.Eyes.Id);
             Speech.Say(DateText.Count(added, "file", "files") + " attached." + (look ? " Fido is looking at the " + (unseen.Count == 1 ? "picture." : "pictures.") : unseen.Count > 0 ? " Control Shift P has Fido look at it." : ""), false);
-            if (look) Look(unseen, false, () => SayThought(Pictures.Said(unseen) + " It's in the entry, under Fido's thoughts."));
+            if (look) Look(unseen, false, () => { string said = Pictures.Said(unseen); if (said.Length > 0) SayThought(said + " It's in the entry, under Fido's thoughts."); else Speech.Say("Fido couldn't look at the " + (unseen.Count == 1 ? "picture." : "pictures."), false); });
         }
 
         /// <summary>Looks at every picture Fido hasn't seen yet, so searching can find them.</summary>

@@ -84,7 +84,7 @@ namespace Fido
             _telegram = new TelegramListener(app, this);
             FidoVoice.VoiceName = app.FidoVoiceName;
             Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) try { BeginInvoke((Action)ResumeLearningSoon); } catch { } };
-            _idleTimer.Tick += (s, e) => { if (!_thinking) Brain.StopIfIdle(TimeSpan.FromMinutes(15)); };
+            _idleTimer.Tick += (s, e) => { if (!_thinking && !_looking) Brain.StopIfIdle(TimeSpan.FromMinutes(15)); };
             _idleTimer.Start();
             _syncTimer.Tick += (s, e) => { if (_unlocked) { _mastodon.Run(this, _app, _journal, true); _email.Run(this, _app, _journal, true); } };
             SetUpTray();
@@ -878,7 +878,7 @@ namespace Fido
         {
             while (!_learnStop)
             {
-                while (_thinking && !_learnStop) System.Threading.Thread.Sleep(500);
+                while ((_thinking || _looking) && !_learnStop) System.Threading.Thread.Sleep(500);
                 if (_learnStop) return;
                 LearnChunk chunk = null; List<LearnedPart> group = null; List<KeyValuePair<string, string>> prompt = null; int maxTokens = Learn.NotesTokens; bool open = false;
                 try
@@ -904,7 +904,7 @@ namespace Fido
                 catch (OperationCanceledException) { continue; }
                 catch (Exception ex)
                 {
-                    if (_learnStop || _thinking) continue;
+                    if (_learnStop || _thinking || _looking) continue;
                     // Often the computer slept, or the brain stopped: wait a little and try again (the brain restarts itself).
                     if (++_learnFailures <= 6)
                     {

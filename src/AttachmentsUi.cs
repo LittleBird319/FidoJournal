@@ -112,7 +112,7 @@ namespace Fido
                 else if (e.KeyCode == Keys.Insert || (e.Control && e.KeyCode == Keys.O)) { AddFiles(); e.Handled = true; }
             };
             Fill(0);
-            Shown += (s, e) => { if (AddWhenShown) { BeginInvoke((Action)AddFiles); return; } _list.Focus(); Speech.Say(_items.Count == 0 ? "No attachments. Choose Add files to attach some." : DateText.Count(_items.Count, "attachment", "attachments") + ". Enter opens, F2 describes, Delete removes.", false); };
+            Shown += (s, e) => { if (AddWhenShown) { _list.Focus(); BeginInvoke((Action)AddFiles); return; } _list.Focus(); Speech.Say(_items.Count == 0 ? "No attachments. Choose Add files to attach some." : DateText.Count(_items.Count, "attachment", "attachments") + ". Enter opens, F2 describes, Delete removes.", false); };
             FormClosing += (s, e) => Audio.StopPlaying();
         }
 

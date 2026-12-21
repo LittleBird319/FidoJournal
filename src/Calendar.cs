@@ -185,6 +185,10 @@ namespace Fido
             var cutoff = DateTime.Now.AddDays(-60);
             d.Answered.RemoveAll(k => { var parts = k.Split('|'); DateTime t; return parts.Length > 1 && DateTime.TryParseExact(parts[1], "yyyyMMddHHmm", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) && t < cutoff; });
             foreach (var k in d.Snoozed.Where(x => x.Value < cutoff).Select(x => x.Key).ToList()) d.Snoozed.Remove(k);
+            // Done marks for repeating events and reminders are only needed for recent times (an hourly one adds one each hour).
+            foreach (var e in d.Events.Where(x => !string.IsNullOrEmpty(x.Repeat))) e.Done.RemoveAll(t => t < cutoff);
+            // A one-time reminder that's long past is gone for good.
+            d.Events.RemoveAll(e => e.JustReminder && string.IsNullOrEmpty(e.Repeat) && e.Start < cutoff);
             var data = ProtectedData.Protect(Encoding.UTF8.GetBytes(Storage.ToJson(d)), Entropy, DataProtectionScope.CurrentUser);
             string temp = file + ".saving";
             File.WriteAllBytes(temp, data);
