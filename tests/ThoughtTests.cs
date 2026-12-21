@@ -25,9 +25,22 @@ static class ThoughtTests {
     Check(Thoughts.Requests("Hard day. Look up the opening hours for the vet.").Count == 1, "an order");
     Check(Thoughts.SearchWords("Why do cats purr") == "cats purr" && Thoughts.SearchWords("caffeine affects sleep") == "caffeine affects sleep", "search words: " + Thoughts.SearchWords("Why do cats purr"));
     Check(Thoughts.WorthOffering(rel, wonders) && !Thoughts.WorthOffering(new List<Related>(), new List<string>()), "Fido speaks up only when there's something to say");
+
+    // sites the user adds
+    Check(Brain.NormalizeSite("https://www.AllRecipes.com/recipes/") == "allrecipes.com" && Brain.NormalizeSite("bbc.co.uk") == "bbc.co.uk" && Brain.NormalizeSite("not a site") == "" && Brain.NormalizeSite("") == "", "site lines tidied");
+    Check(Brain.NormalizeSites(new[]{ "allrecipes.com", "https://allrecipes.com/x", "", "junk" }).SequenceEqual(new[]{ "allrecipes.com" }), "sites deduplicated");
+    Check(Brain.NamesSite("how to make bread on allrecipes", "allrecipes.com") && !Brain.NamesSite("how to make bread", "allrecipes.com"), "a named site is noticed");
+    var ddg = "<a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.example.com%2Fads&amp;rut=1\">Ad</a><a rel=\"nofollow\" class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.allrecipes.com%2Frecipe%2F1%2Fbread%2F&amp;rut=2\">Bread</a>";
+    Check(Brain.FirstResultLink(ddg, "allrecipes.com") == "https://www.allrecipes.com/recipe/1/bread/", "DuckDuckGo result read: " + Brain.FirstResultLink(ddg, "allrecipes.com"));
+    var bing = "<li class=\"b_algo\"><h2><a href=\"https://www.allrecipes.com/recipe/2/rolls/\">Rolls</a></h2></li>";
+    Check(Brain.FirstResultLink(bing, "allrecipes.com") == "https://www.allrecipes.com/recipe/2/rolls/" && Brain.FirstResultLink(bing, "other.org") == null && Brain.FirstResultLink("", "a.com") == null, "Bing result read, other sites skipped");
+    string pt; var ptext = Brain.PageText("<html><head><title>Bread &amp; Rolls</title><script>var x=1;</script></head><body><nav><p>Menu menu menu menu menu menu menu menu menu menu</p></nav><p>Mix the flour and water, then let it rest for an hour before baking.</p><p>Short.</p></body></html>", out pt);
+    Check(pt == "Bread & Rolls" && ptext == "Mix the flour and water, then let it rest for an hour before baking.", "page words read: " + ptext);
+    var sl = new List<Lookup>{ new Lookup{ Question="bread", Site="allrecipes.com", Title="Bread", Extract="Mix flour and water.", Url="https://www.allrecipes.com/recipe/1/bread/" } };
+    Check(Thoughts.Prompt(now, rel, sl, now.When)[1].Value.Contains("allrecipes.com") && Thoughts.Note("Mix it.", sl).Sources[0] == "allrecipes.com, Bread: https://www.allrecipes.com/recipe/1/bread/", "the site is named as the source");
     var lookups = new List<Lookup>{ new Lookup{ Question="caffeine affects sleep", Title="Caffeine", Extract="Caffeine is a stimulant. It can disrupt sleep.", Url="https://en.wikipedia.org/wiki/Caffeine" } };
     var msgs = Thoughts.Prompt(now, rel, lookups, now.When);
-    Check(msgs.Count == 2 && msgs[0].Key == "system" && msgs[0].Value.Contains("never act like one") && msgs[1].Value.Contains("Monday, March 2, 2026") && msgs[1].Value.Contains("Wikipedia, \"Caffeine\""), "the prompt has the rules, the dates and the source");
+    Check(msgs.Count == 2 && msgs[0].Key == "system" && msgs[0].Value.Contains("never act like one") && msgs[1].Value.Contains("Monday, March 2, 2026") && msgs[1].Value.Contains("Wikipedia (\"Caffeine\")"), "the prompt has the rules, the dates and the source");
     Check(msgs[1].Value.IndexOf("Monday, March 2") < msgs[1].Value.IndexOf("Tuesday, September 1"), "earlier entries oldest first");
     var note = Thoughts.Note("\"**Fido:** Last time, on March 2, the downtown coffee upset your stomach.\n- Maybe try a small one?\"", lookups);
     Check(note.Text == "Last time, on March 2, the downtown coffee upset your stomach. Maybe try a small one?", "reply tidied: [" + note.Text + "]");

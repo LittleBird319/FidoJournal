@@ -92,6 +92,7 @@ namespace Fido
         [DataMember(Order = 54)] public bool OpinionNoticeShown;
         /// <summary>The user said no to moving older entries written to Fido into the thread under Fido's entry.</summary>
         [DataMember(Order = 55)] public bool RepliesFoldDeclined;
+        [DataMember(Order = 56)] public List<string> SearchSites = new List<string>();
 
         public IEnumerable<string> Fillers() { return FillerWords != null && FillerWords.Count > 0 ? (IEnumerable<string>)FillerWords : Fido.Fillers.Default; }
         public TimeSpan DefaultImportTime() { return TimeSpan.FromMinutes(Math.Max(0, Math.Min(1439, DefaultImportMinutes))); }
@@ -319,6 +320,7 @@ namespace Fido
                     var s = FromJson<AppSettings>(File.ReadAllText(SettingsFile, Encoding.UTF8));
                     if (s.FillerWords == null) s.FillerWords = new List<string>();
                     if (s.SayAs == null) s.SayAs = new List<string>();
+                    if (s.SearchSites == null) s.SearchSites = new List<string>();
                     if (s.RecentEmoji == null) s.RecentEmoji = new List<string>();
                     if (s.EmailFrom == null) s.EmailFrom = new List<string>();
                     if (string.IsNullOrEmpty(s.BrainModel)) s.BrainModel = "qwen2.5-7b";

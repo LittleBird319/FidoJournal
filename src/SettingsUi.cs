@@ -16,6 +16,7 @@ namespace Fido
         readonly TextBox _defaultTime = new TextBox();
         readonly CheckBox _music = new CheckBox { Text = "&Look for music playing when I start a new entry", AutoSize = true };
         readonly CheckBox _sounds = new CheckBox { Text = "Play Fido's &sounds", AutoSize = true };
+        readonly TextBox _sites = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 70 };
         readonly TextBox _sayAs = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Height = 70 };
         readonly TextBox _town = new TextBox();
         readonly CheckBox _celsius = new CheckBox { Text = "Use &Celsius", AutoSize = true };
@@ -31,7 +32,7 @@ namespace Fido
         readonly Label _emailNow = new Label { AutoSize = false };
         readonly ComboBox _brain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _offer = new CheckBox { Text = "Fido may &offer a thought after I save an entry", AutoSize = true };
-        readonly CheckBox _lookUp = new CheckBox { Text = "&Look things up on Wikipedia when I ask Fido to (only the question is sent)", AutoSize = true };
+        readonly CheckBox _lookUp = new CheckBox { Text = "&Look things up on Wikipedia and my sites when I ask Fido to (only the question is sent)", AutoSize = true };
         readonly ComboBox _voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
@@ -119,6 +120,8 @@ namespace Fido
             th.AddRow("", getBrain); getBrain.AccessibleName = "Download the brain now";
             th.AddWide(_offer);
             th.AddWide(_lookUp);
+            th.AddRow("Sites Fido can &search when you ask, one per line, like allrecipes.com (up to three):", _sites);
+            _sites.AccessibleName = "Sites Fido can search";
             th.AddRow("Fido speaks &through:", _voice);
             var notice = new Button { Text = "&About Fido's opinions" };
             th.AddRow("", notice); notice.AccessibleName = "About Fido's opinions";
@@ -147,6 +150,7 @@ namespace Fido
             foreach (var m in Brain.Models) _brain.Items.Add(m.Name + ": " + m.Description + (Brain.HasModel(m.Id) ? " Downloaded." : ""));
             _brain.SelectedIndex = Math.Max(0, Array.FindIndex(Brain.Models, m => m.Id == app.BrainModel));
             _offer.Checked = !app.ThoughtsOfferOff; _lookUp.Checked = !app.LookUpOff;
+            _sites.Text = string.Join("\r\n", app.SearchSites);
             _voice.Items.Add("My screen reader");
             foreach (var v in FidoVoice.Voices()) _voice.Items.Add(v);
             _voice.SelectedIndex = Math.Max(0, string.IsNullOrEmpty(app.FidoVoiceName) ? 0 : _voice.Items.IndexOf(app.FidoVoiceName));
@@ -261,6 +265,7 @@ namespace Fido
                 _app.Celsius = _celsius.Checked;
                 _app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id;
                 _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked;
+                _app.SearchSites = Brain.NormalizeSites(_sites.Text.Replace("\r\n", "\n").Split('\n')).Take(3).ToList();
                 _app.FidoVoiceName = _voice.SelectedIndex <= 0 ? null : (string)_voice.SelectedItem;
                 FidoVoice.VoiceName = _app.FidoVoiceName;
                 _app.MastodonBookmarksOff = !_mastoBookmarks.Checked; _app.MastodonFavoritesOff = !_mastoFavorites.Checked;

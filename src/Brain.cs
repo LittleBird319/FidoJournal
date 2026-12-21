@@ -10,6 +10,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
@@ -236,6 +237,103 @@ namespace Fido
                 string title = FirstTitle(Net.Get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch=" + Uri.EscapeDataString(words), null, 15000));
                 if (title == null) return l;
                 FillSummary(l, title, Net.Get("https://en.wikipedia.org/api/rest_v1/page/summary/" + Uri.EscapeDataString(title.Replace(' ', '_')), null, 15000));
+            }
+            catch { }
+            return l;
+        }
+
+        // ---- sites the user has added ----
+
+        /// <summary>A line from Settings as a plain site name: "https://www.AllRecipes.com/recipes" becomes "allrecipes.com". Empty if it isn't one.</summary>
+        public static string NormalizeSite(string line)
+        {
+            string t = (line ?? "").Trim().ToLowerInvariant();
+            t = Regex.Replace(t, @"^[a-z]+://", "");
+            t = Regex.Replace(t, @"^www\.", "");
+            int cut = t.IndexOfAny(new[] { '/', '?', '#', ' ' });
+            if (cut >= 0) t = t.Substring(0, cut);
+            return Regex.IsMatch(t, @"^[a-z0-9-]+(\.[a-z0-9-]+)+$") ? t : "";
+        }
+
+        public static List<string> NormalizeSites(IEnumerable<string> lines)
+        {
+            return (lines ?? new string[0]).Select(NormalizeSite).Where(x => x.Length > 0).Distinct().ToList();
+        }
+
+        /// <summary>The first word of a site's name: "allrecipes" for allrecipes.com.</summary>
+        static string SiteWord(string site) { return site.Split('.')[0]; }
+
+        /// <summary>True when the question names this site ("on allrecipes"), so the search should be only there.</summary>
+        public static bool NamesSite(string question, string site)
+        {
+            string q = (question ?? "").ToLowerInvariant();
+            return q.Contains(site) || Regex.IsMatch(q, @"\b" + Regex.Escape(SiteWord(site)) + @"\b");
+        }
+
+        /// <summary>The first result address on a search engine's page (DuckDuckGo's or Bing's) that belongs to the site.</summary>
+        public static string FirstResultLink(string html, string site)
+        {
+            if (string.IsNullOrEmpty(html)) return null;
+            var found = new List<string>();
+            foreach (Match m in Regex.Matches(html, "<a\\b[^>]*class=\"[^\"]*result__a[^\"]*\"[^>]*>", RegexOptions.IgnoreCase))
+            {
+                var h = Regex.Match(m.Value, "href=\"([^\"]+)\"");
+                if (!h.Success) continue;
+                string href = WebUtility.HtmlDecode(h.Groups[1].Value);
+                var u = Regex.Match(href, @"[?&]uddg=([^&]+)");
+                found.Add(u.Success ? Uri.UnescapeDataString(u.Groups[1].Value) : href);
+            }
+            foreach (Match m in Regex.Matches(html, "<li class=\"b_algo\"[^>]*>.*?<a[^>]+href=\"(https?://[^\"]+)\"", RegexOptions.Singleline | RegexOptions.IgnoreCase))
+                found.Add(WebUtility.HtmlDecode(m.Groups[1].Value));
+            foreach (var f in found)
+            {
+                Uri uri;
+                if (!Uri.TryCreate(f, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https")) continue;
+                string host = uri.Host.ToLowerInvariant();
+                if (host == site || host.EndsWith("." + site)) return uri.ToString();
+            }
+            return null;
+        }
+
+        /// <summary>The readable words on a web page, and its title.</summary>
+        public static string PageText(string html, out string title)
+        {
+            title = null;
+            if (string.IsNullOrEmpty(html)) return "";
+            var t = Regex.Match(html, @"<title[^>]*>(.*?)</title>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            if (t.Success) title = Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(t.Groups[1].Value, "<[^>]+>", "")), @"\s+", " ").Trim();
+            string body = Regex.Replace(html, @"<(script|style|nav|header|footer|svg|noscript|form|aside)\b.*?</\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            var paras = new List<string>();
+            foreach (Match m in Regex.Matches(body, @"<(?:p|li)\b[^>]*>(.*?)</(?:p|li)>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
+            {
+                string x = Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<[^>]+>", " ")), @"\s+", " ").Trim();
+                if (x.Length >= 40) paras.Add(x);
+            }
+            string text = paras.Count > 0
+                ? string.Join(" ", paras)
+                : Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(body, "<[^>]+>", " ")), @"\s+", " ").Trim();
+            return text.Length > 1500 ? text.Substring(0, 1500) : text;
+        }
+
+        /// <summary>Looks a question up on one of the user's own sites: a search limited to that site (only the question's words are sent), then the top page's words.</summary>
+        public static Lookup LookUpSite(string question, string site)
+        {
+            var l = new Lookup { Question = question, Site = site };
+            try
+            {
+                string words = Thoughts.SearchWords(question);
+                words = Regex.Replace(words, @"\b(" + Regex.Escape(SiteWord(site)) + "|" + Regex.Escape(site) + @")\b", " ", RegexOptions.IgnoreCase);
+                words = Regex.Replace(words, @"\s+", " ").Trim();
+                if (words.Length == 0) return l;
+                string q = Uri.EscapeDataString("site:" + site + " " + words);
+                string link = null;
+                try { link = FirstResultLink(Net.Get("https://html.duckduckgo.com/html/?q=" + q, null, 15000), site); } catch { }
+                if (link == null) try { link = FirstResultLink(Net.Get("https://www.bing.com/search?q=" + q, null, 15000), site); } catch { }
+                if (link == null) return l;
+                string title;
+                string text = PageText(Net.Get(link, null, 15000), out title);
+                if (text.Length < 40) return l;
+                l.Title = string.IsNullOrWhiteSpace(title) ? site : title; l.Extract = text; l.Url = link;
             }
             catch { }
             return l;

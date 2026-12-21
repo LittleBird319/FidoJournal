@@ -23,7 +23,7 @@ namespace Fido
 
     public class Related { public Entry Entry; public double Score; }
 
-    public class Lookup { public string Question, Title, Extract, Url; }
+    public class Lookup { public string Question, Title, Extract, Url, Site; }   // Site: null means Wikipedia
 
     public static class Thoughts
     {
@@ -120,7 +120,7 @@ namespace Fido
             "You are Fido, the user's private journal, speaking as a warm, honest friend who has read their diary. You are not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and you never act like one or give professional advice. " +
             "You may give your opinion, based only on what the user has written in earlier entries: for example, that something didn't work out for them before, or that something tends to make them happy. When you do, say which entry it comes from by its date, so they can judge for themselves, and say it as an opinion, not a fact. " +
             "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. " +
-            "Only when the user has asked you to look something up, and an encyclopedia text is given, answer briefly from that text only, and name the source as Wikipedia with the article's title. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
+            "Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
             "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
             "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
 
@@ -158,8 +158,8 @@ namespace Fido
             foreach (var l in lookups)
             {
                 sb.AppendLine();
-                if (l.Extract != null) sb.AppendLine("The user wondered: " + l.Question + ". Encyclopedia text (Wikipedia, \"" + l.Title + "\"): " + Clip(l.Extract, 1500));
-                else sb.AppendLine("The user wondered: " + l.Question + ". It couldn't be looked up.");
+                if (l.Extract != null) sb.AppendLine("The user asked you to look up: " + l.Question + ". Text from " + (l.Site ?? "Wikipedia") + " (\"" + l.Title + "\"): " + Clip(l.Extract, 1500));
+                else sb.AppendLine("The user asked you to look up: " + l.Question + ". It couldn't be looked up.");
             }
             sb.AppendLine();
             sb.AppendLine("What do you think? Reply as Fido.");
@@ -181,7 +181,7 @@ namespace Fido
             t = Regex.Replace(t, @"(?m)^\s*([#*-]+|\d+\.)\s+", "");
             t = Regex.Replace(t, @"\s*\n\s*", " ").Trim();
             var note = new FidoNote { Text = t };
-            foreach (var l in lookups.Where(l => l.Url != null)) note.Sources.Add("Wikipedia, " + l.Title + ": " + l.Url);
+            foreach (var l in lookups.Where(l => l.Url != null)) note.Sources.Add((l.Site ?? "Wikipedia") + ", " + l.Title + ": " + l.Url);
             return note;
         }
 
@@ -248,10 +248,10 @@ namespace Fido
 
         public const string OpinionNotice =
             "About Fido's opinions\r\n\r\n" +
-            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can reply to it, and to any of Fido's thoughts, in the conversation under the entry (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and when you ask it to look something up, it can check Wikipedia and name the source. These are a diary's observations, not advice. " +
+            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can reply to it, and to any of Fido's thoughts, in the conversation under the entry (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and when you ask it to look something up, it can check Wikipedia and any sites you've added in Settings, and name the source. These are a diary's observations, not advice. " +
             "Fido is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and it should never be treated as one under any circumstances.\r\n\r\n" +
             "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
             "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +
-            "Fido's thinking happens on this computer; your journal isn't sent anywhere. When Fido looks something up, only the question goes to Wikipedia.";
+            "Fido's thinking happens on this computer; your journal isn't sent anywhere. When Fido looks something up, only the question goes out: to Wikipedia, and, for sites you've added, to a search engine and that site.";
     }
 }

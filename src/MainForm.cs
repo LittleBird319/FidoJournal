@@ -681,12 +681,20 @@ namespace Fido
             if (asked) Speech.Say("Fido is thinking. This can take a little while.", false);
             string model = _app.BrainModel;
             string known = Learn.Known(_journal);
+            var sites = Brain.NormalizeSites(_app.SearchSites).Take(3).ToList();
             new System.Threading.Thread(() =>
             {
                 FidoNote note = null; Exception failed = null;
                 try
                 {
-                    var lookups = wonders.Select(Brain.LookUp).ToList();
+                    var lookups = new List<Lookup>();
+                    foreach (var w in wonders)
+                    {
+                        var named = sites.Where(x => Brain.NamesSite(w, x)).ToList();
+                        if (named.Count == 0) lookups.Add(Brain.LookUp(w));          // no site named: Wikipedia, and then the sites you added
+                        foreach (var site in named.Count > 0 ? named : sites) lookups.Add(Brain.LookUpSite(w, site));
+                    }
+                    if (lookups.Any(x => x.Extract != null)) lookups = lookups.Where(x => x.Extract != null).ToList();   // leave out searches that found nothing
                     var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None);
                     note = Thoughts.Note(reply, lookups);
                 }

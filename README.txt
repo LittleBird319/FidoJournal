@@ -7,6 +7,12 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.2
+- You can add up to three web sites for Fido to search (Settings, Fido's thoughts, "Sites Fido can search"), one per
+  line, like allrecipes.com. When you ask Fido to look something up, he checks Wikipedia and your sites, and names
+  the page he used with its link. Name a site in your ask ("look up sourdough on allrecipes") and he searches only that one.
+  Only the question's words are sent, to a search engine and that site.
+
 What's new in 2.1
 - When Fido adds a thought, or finishes reading your journal and writes his entry, he now slips it into the list
   without rebuilding it or moving your place, so JAWS no longer reads the whole entry out again while Fido is
