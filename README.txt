@@ -7,6 +7,12 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.8
+- Fixed Fido reading out the whole Bible Gateway page after a verse (links, ads and all). He now reads just the verse.
+- Fido never speaks more than about a minute at a time: a long thought is read in part and ends with "The rest is in the
+  entry." The full text is always in the entry.
+- Closing Fido now tells JAWS and Fido's voice to stop talking.
+
 What's new in 2.7
 - Fixed the Easy-to-Read Version not being used. If Settings listed plain biblegateway.com, with no version page,
   Fido did an ordinary web search and could land on another version (the NIV). Plain biblegateway.com now means the

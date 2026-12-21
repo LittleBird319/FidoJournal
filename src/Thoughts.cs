@@ -273,7 +273,14 @@ namespace Fido
         public static string SpokenText(FidoNote n)
         {
             var names = n.Sources.Select(x => { int i = x.IndexOf(": http", StringComparison.OrdinalIgnoreCase); return i > 0 ? x.Substring(0, i) : x; }).ToList();
-            return n.Text + (names.Count > 0 ? " Source: " + string.Join("; ", names) + ". Control L opens the link." : "");
+            string body = n.Text ?? "";
+            // Spoken aloud, never more than about a minute of it: the whole thing is in the entry, and a screen reader can't be told to stop halfway.
+            if (body.Length > 700)
+            {
+                int cut = body.LastIndexOfAny(new[] { '.', '!', '?' }, 650);
+                body = (cut > 200 ? body.Substring(0, cut + 1) : body.Substring(0, 650).TrimEnd()) + " The rest is in the entry.";
+            }
+            return body + (names.Count > 0 ? " Source: " + string.Join("; ", names) + ". Control L opens the link." : "");
         }
 
         public static string NoteText(FidoNote n)

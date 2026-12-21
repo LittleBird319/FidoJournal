@@ -40,6 +40,13 @@ static class ThoughtTests {
     var erv = Brain.ParseSite("https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/");
     Check(erv != null && erv.IsBible && erv.Version == "ERV" && erv.Host == "biblegateway.com" && erv.Name == "Bible Gateway (ERV)", "ERV page understood");
     Check(!Brain.ParseSite("allrecipes.com").IsBible && Brain.ParseSite("nonsense") == null, "plain sites aren't Bibles");
+    var pageJunk = "<html><div class=\"footnotes\">old</div><div class=\"passage-resources\">resources</div>" + new string('x', 200) +
+      "<div class=\"passage-text\"><div class=\"passage-content passage-class-0\"><div class=\"version-ERV result-text-style-normal text-html\"><p><span class=\"text Luke-1-35\"><sup class=\"versenum\">35&nbsp;</sup>The angel said to Mary, &ldquo;The Holy Spirit will come to you.&rdquo;</span></p></div></div>" +
+      "<a class=\"full-chap-link\" href=\"/passage/?search=Luke+1\">Read full chapter</a><div class=\"passage-other-trans\"><a href=\"/passage/?search=Luke 1:35\">Luke 1:35 in all English translations</a></div></div>" +
+      "<div class=\"publisher-info-bottom\"><a href=\"http://ad.example\">Buy our Bible app now</a> Copyright notice and other links and ads</div></html>";
+    Check(Brain.BibleText(pageJunk) == "The angel said to Mary, \u201cThe Holy Spirit will come to you.\u201d", "only the verse, not the rest of the page: [" + Brain.BibleText(pageJunk) + "]");
+    var longSay = Thoughts.SpokenText(new FidoNote{ Text = string.Join(" ", Enumerable.Repeat("This is a sentence.", 100)) });
+    Check(longSay.Length < 800 && longSay.EndsWith("The rest is in the entry."), "a long thought is spoken only in part: " + longSay.Length);
     var bareBg = Brain.ParseSite("biblegateway.com");
     Check(bareBg != null && bareBg.IsBible && bareBg.Version == "ERV" && Brain.Wants("Fido, look up Luke 1:35", bareBg), "plain biblegateway.com reads the ERV, never a web search that lands on another version");
     Check(Brain.ParseSite("https://www.biblegateway.com/versions/New-International-Version-NIV-Bible/").Version == "NIV" && Brain.CleanSiteLines(new[]{ "biblegateway.com", "https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/" }).Count == 1, "an explicit version is kept, and a bare line doesn't double an ERV line");

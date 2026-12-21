@@ -55,6 +55,12 @@ namespace Fido
             TryUia(text, interrupt);
         }
 
+        /// <summary>Stops whatever Fido has sent to be spoken: JAWS keeps talking from its own queue after the app is gone unless it is told to stop.</summary>
+        public static void Stop()
+        {
+            try { if (_jaws != null) _jaws.GetType().InvokeMember("StopSpeech", BindingFlags.InvokeMethod, null, _jaws, null); } catch { }
+        }
+
         static bool TryJaws(string text, bool interrupt)
         {
             try

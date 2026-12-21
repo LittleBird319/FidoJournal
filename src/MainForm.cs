@@ -472,6 +472,7 @@ namespace Fido
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             _telegram.Stop();
+            try { FidoVoice.Stop(); Speech.Stop(); } catch { }   // nothing Fido said keeps talking once he's closed
             Storage.SaveAppSettings(_app);
             Reminders.Stop();
             _tray.Visible = false;

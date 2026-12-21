@@ -426,9 +426,16 @@ namespace Fido
             if (i >= 0)
             {
                 part = h.Substring(i);
-                int end = part.IndexOf("passage-resources", StringComparison.OrdinalIgnoreCase);
-                if (end < 0) end = part.IndexOf("footnotes", StringComparison.OrdinalIgnoreCase);
+                // The verse ends where the page's "Read full chapter" link, the other-translations line, the footnotes or the publisher's notes begin.
+                // (Without one of these, the rest of the page, with its links and ads, would be read out as if it were scripture.)
+                int end = -1;
+                foreach (var stop in new[] { "full-chap-link", "passage-other-trans", "passage-resources", "footnotes", "publisher-info", "Read full chapter" })
+                {
+                    int k = part.IndexOf(stop, StringComparison.OrdinalIgnoreCase);
+                    if (k > 0 && (end < 0 || k < end)) end = k;
+                }
                 if (end > 0) part = part.Substring(0, end);
+                part = Regex.Replace(part, @"<[^>]*$", "");   // the cut can land inside a tag, like <a class="full-chap-link"
             }
             else
             {
