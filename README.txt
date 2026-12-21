@@ -7,6 +7,11 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.9
+- Fido's brain no longer runs a computer short of memory when it restarts: the old one is now fully closed before a new
+  one starts, it tries once more by itself if the first start fails, and it asks for a slightly smaller working area (his
+  prompts are short now), which saves a little memory. If it still can't start, the message now says why.
+
 What's new in 2.8
 - Fixed Fido reading out the whole Bible Gateway page after a verse (links, ads and all). He now reads just the verse.
 - Fido never speaks more than about a minute at a time: a long thought is read in part and ends with "The rest is in the

@@ -148,13 +148,25 @@ namespace Fido
         static void EnsureRunning(string id, CancellationToken cancel)
         {
             if (_server != null && !_server.HasExited && _loaded == id) return;
+            try { StartOnce(id, cancel); }
+            catch (InvalidOperationException) when (!cancel.IsCancellationRequested)
+            {
+                // It can fail only because memory was still being given back by whatever just closed: wait a moment and try once more.
+                Thread.Sleep(4000);
+                StartOnce(id, cancel);
+            }
+        }
+
+        static void StartOnce(string id, CancellationToken cancel)
+        {
             Stop();
+            var errTail = new Queue<string>();
             _port = FreePort();
             int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
-            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 12288 -np 1 -t " + threads)
+            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads)
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = EngineFolder, RedirectStandardOutput = true, RedirectStandardError = true };
             _server = new Process { StartInfo = psi };
-            _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { };
+            _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) lock (errTail) { errTail.Enqueue(e.Data); while (errTail.Count > 3) errTail.Dequeue(); } };
             _server.Start();
             _server.BeginOutputReadLine(); _server.BeginErrorReadLine();
             try { _server.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
@@ -167,7 +179,9 @@ namespace Fido
                 {
                     int code = _server.ExitCode; _server = null;
                     if (code == unchecked((int)0xC0000135)) throw new SpeechToText.RuntimeMissingException();
-                    throw new InvalidOperationException("Fido's brain stopped while starting. There may not be enough free memory; closing other programs, or choosing the quicker brain in Settings, can help.");
+                    string why; lock (errTail) why = string.Join(" ", errTail.ToArray());
+                    if (why.Length > 240) why = why.Substring(why.Length - 240);
+                    throw new InvalidOperationException("Fido's brain stopped while starting. There may not be enough free memory; closing other programs, or choosing the quicker brain in Settings, can help." + (why.Length > 0 ? " The brain said: " + why : " It gave no reason (exit code " + code + ")."));
                 }
                 try { var r = Net.Get("http://127.0.0.1:" + _port + "/health", null, 3000); if (r.Contains("ok")) return; } catch { }
                 Thread.Sleep(500);
@@ -220,7 +234,7 @@ namespace Fido
 
         public static void Stop()
         {
-            try { if (_server != null && !_server.HasExited) _server.Kill(); } catch { }
+            try { if (_server != null && !_server.HasExited) { _server.Kill(); _server.WaitForExit(10000); } } catch { }   // wait: a new brain starting while the old one still holds its memory is what runs a computer short
             _server = null; _loaded = null;
         }
 
