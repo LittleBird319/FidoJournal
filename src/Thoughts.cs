@@ -136,11 +136,18 @@ namespace Fido
             "Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
             "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
             "When the user writes to you, \"you\" and \"your\" (and you're, you'll, you've, you'd, yours, yourself) mean you, Fido, and things of yours (your thoughts, your brain, your opinion); \"I\", \"me\" and \"my\" mean the user. Answer questions about yourself as Fido. " +
-            "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
+            "You are Fido; never call the user Fido. " +
+            "In a conversation, answer the user's latest message first and stay with what they just said. Take in what they tell you and use it. If they correct you, or say something isn't theirs or isn't up to them, accept it briefly and drop that subject. " +
+            "Never repeat a suggestion, idea or question you have already given in this conversation; say something new or simply respond. " +
+            "Keep it short: two to five sentences, plain words, no lists or headings. A question is optional: ask at most one, only if it's new and natural, and often ask none. Don't start with a greeting.";
 
         /// <summary>The conversation Fido's brain is given: the rules, the entry, the earlier entries, and anything looked up.</summary>
-        public static List<KeyValuePair<string, string>> Prompt(Entry entry, List<Related> related, List<Lookup> lookups, DateTime now, string known = null)
+        public static List<KeyValuePair<string, string>> Prompt(Entry entry, List<Related> related, List<Lookup> lookups, DateTime now, string known = null, string recent = null, string userName = null)
         {
+            var thread = Thread(entry);
+            bool replying = thread.Count > 0 && thread[thread.Count - 1].FromUser;
+            // Answering a reply, the earlier entries only pull Fido back to old subjects: the conversation itself is what matters.
+            if (replying) related = new List<Related>();
             var sb = new StringBuilder();
             sb.AppendLine("Today is " + DateText.Date(now) + ".");
             sb.AppendLine();
@@ -151,6 +158,12 @@ namespace Fido
             {
                 sb.AppendLine("What you've learned about the user from their whole diary:");
                 sb.AppendLine(known);
+                sb.AppendLine();
+            }
+            if (!string.IsNullOrWhiteSpace(recent))
+            {
+                sb.AppendLine("Things the user told you recently in other conversations (these are facts; trust them):");
+                sb.AppendLine(recent);
                 sb.AppendLine();
             }
             sb.AppendLine("The entry, written " + DateText.DateAndTime(entry.When) + ":");
@@ -167,13 +180,12 @@ namespace Fido
                 foreach (var r in related.Take(3).OrderBy(r => r.Entry.When))
                     sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 350));
             }
-            var thread = Thread(entry);
-            if (thread.Count > 0)
+            if (thread.Count > 0 && (lookingUp || !replying))
             {
                 sb.AppendLine();
                 sb.AppendLine("The conversation under this entry so far, oldest first:");
                 foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 4)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + (!lookingUp && !n.FromUser && n.Sources.Count > 0 ? "(You looked something up and gave the answer. Don't repeat it.)" : Clip(n.Text, lookingUp ? 500 : 600)));
-                if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
+                if (replying) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
             }
             foreach (var l in lookups)
             {
@@ -182,8 +194,47 @@ namespace Fido
                 else sb.AppendLine("The user asked you to look up: " + l.Question + ". It couldn't be looked up" + (string.IsNullOrEmpty(l.Problem) ? "." : ": " + l.Problem + ". Say so honestly, in plain words, and don't guess the answer."));
             }
             sb.AppendLine();
-            sb.AppendLine(lookingUp ? "Answer what they asked from the found text, in two to four sentences. Reply as Fido." : "What do you think? Reply as Fido.");
-            return new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("system", Rules), new KeyValuePair<string, string>("user", sb.ToString()) };
+            string system = Rules + (string.IsNullOrWhiteSpace(userName) ? "" : " The user's name is " + userName.Trim() + ".");
+            if (lookingUp || !replying)
+            {
+                sb.AppendLine(lookingUp ? "Answer what they asked from the found text, in two to four sentences. Reply as Fido." : "What do you think? Reply as Fido.");
+                return new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("system", system), new KeyValuePair<string, string>("user", sb.ToString()) };
+            }
+            // A reply: the conversation is given as a real back-and-forth, so the brain sees who said what, and answers the last thing said.
+            var msgs = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("system", system) };
+            var turns = thread.Skip(Math.Max(0, thread.Count - 10)).ToList();
+            sb.AppendLine("Below is your conversation with the user about this entry.");
+            string pending = sb.ToString();
+            for (int i = 0; i < turns.Count; i++)
+            {
+                var n = turns[i]; bool last = i == turns.Count - 1;
+                string text = !n.FromUser && n.Sources.Count > 0 ? "(I looked that up and gave the answer.)" : Clip(n.Text, n.FromUser ? 1200 : 500);
+                if (n.FromUser)
+                {
+                    string said = (pending.Length > 0 ? pending + "\n" : "") + text;
+                    if (last) said += "\n\n(Answer this message as Fido, with something new. Don't repeat what you said before.)";
+                    msgs.Add(new KeyValuePair<string, string>("user", said)); pending = "";
+                }
+                else
+                {
+                    if (pending.Length > 0) { msgs.Add(new KeyValuePair<string, string>("user", pending.TrimEnd())); pending = ""; }
+                    msgs.Add(new KeyValuePair<string, string>("assistant", text));
+                }
+            }
+            // Two messages in a row from the same side are joined, as chat brains expect turns to alternate.
+            var merged = new List<KeyValuePair<string, string>>();
+            foreach (var m in msgs)
+                if (merged.Count > 1 && merged[merged.Count - 1].Key == m.Key) merged[merged.Count - 1] = new KeyValuePair<string, string>(m.Key, merged[merged.Count - 1].Value + "\n\n" + m.Value);
+                else merged.Add(m);
+            return merged;
+        }
+
+        /// <summary>The user's latest replies to Fido under other entries: what they've told him lately, so he remembers it.</summary>
+        public static string Recent(Journal j, Entry skip, DateTime now, int count = 8)
+        {
+            var said = j.Entries.Where(e => e != skip).SelectMany(e => e.FidoNotes.Where(n => n.FromUser))
+                .Where(n => n.When > now.AddDays(-60)).OrderByDescending(n => n.When).Take(count).OrderBy(n => n.When);
+            return string.Join("\n", said.Select(n => "- " + DateText.Date(n.When) + ": " + Clip(n.Text, 300)));
         }
 
         static string Clip(string s, int max)

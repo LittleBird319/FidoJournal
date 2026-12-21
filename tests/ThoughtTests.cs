@@ -95,8 +95,8 @@ static class ThoughtTests {
     // 3.1: thanks, Automatic brain, pictures.
     var th = new Entry{ Text="x", FidoNotes = new List<FidoNote>{ new FidoNote{ Text="Old answer.", Sources = new List<string>{ "Wikipedia, X: https://x" } }, new FidoNote{ FromUser=true, Text="Thank you, Fido. We fixed your searches." } } };
     Check(Thoughts.Welcome(th) != null && Thoughts.Requests(th.FidoNotes[1].Text).Count == 0, "thanks gets a you're welcome");
-    var thp = Thoughts.Prompt(th, new List<Related>(), new List<Lookup>(), DateTime.Now)[1].Value;
-    Check(!thp.Contains("Old answer.") && thp.Contains("Don't repeat it"), "an old looked-up answer isn't shown to be repeated");
+    var thp = string.Join(" ", Thoughts.Prompt(th, new List<Related>(), new List<Lookup>(), DateTime.Now).Select(m => m.Value));
+    Check(!thp.Contains("Old answer.") && thp.Contains("I looked that up"), "an old looked-up answer isn't shown to be repeated");
     th.FidoNotes[1].Text = "Thanks! Can you look up how tall Everest is?"; Check(Thoughts.Welcome(th) == null, "thanks with a request is answered");
     th.FidoNotes[1].Text = "Thanks, but why?"; Check(Thoughts.Welcome(th) == null, "thanks with a question is answered");
     Func<string,bool> all = id => true, onlyQuick = id => id == "qwen2.5-3b";

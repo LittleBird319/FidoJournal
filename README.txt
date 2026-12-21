@@ -7,6 +7,16 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 3.5
+- Fido follows a conversation much better. His brain now gets your replies and his thoughts as a real back-and-forth,
+  answers your latest message, takes in what you tell him, drops a subject when you say it isn't yours or isn't up to
+  you, and doesn't repeat his own suggestions and questions. Questions are optional now, not at the end of every reply.
+- He remembers what you've told him lately in other conversations (the last two months).
+- Tell Fido your name in Settings, on the Fido's thoughts page, so he knows what to call you. He'll never call you Fido.
+- Fido no longer adds a second thought by himself while his last one is waiting for your reply.
+- Ctrl+A selects all the text in any text box.
+- In the entry window, Ctrl+9 (not Ctrl+0) goes to Fido's thoughts and your replies.
+
 What's new in 3.4
 - Save your journal as Word documents, one for each year (File menu, Ctrl+Shift+X), to keep a copy somewhere else.
   Dates and times are headings, so H jumps from day to day in Word. Fido's thoughts and your replies can be included,
@@ -113,13 +123,13 @@ What's new in 2.0
 What's new in 1.9
 - Ctrl+L (or Alt+L) now works inside the entry window too. It lists the links in the entry and in Fido's thoughts and
   your replies, and opens the one you choose. Before, only the main window had it.
-- Alt+L no longer jumps to the conversation; use Ctrl+0 for that.
+- Alt+L no longer jumps to the conversation; use Ctrl+9 for that.
 - The link list now comes to the front and reads its first link when it opens.
 
 What's new in 1.8
 - Ctrl+L always shows the list of links it found, even when there's only one, and says how many. After you choose,
   it says which site it is opening. When there are no links it says where it looked.
-- In the entry window, Ctrl+0 (or Alt+L) goes to Fido's thoughts and your replies under the entry.
+- In the entry window, Ctrl+9 (or Alt+L) goes to Fido's thoughts and your replies under the entry.
 
 What's new in 1.7
 - Ctrl+L finds the links in the whole entry: your words, its quotes, and everything in the conversation under it,

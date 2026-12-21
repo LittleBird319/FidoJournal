@@ -33,6 +33,7 @@ namespace Fido
         readonly ComboBox _brain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         string ChosenBrain { get { return _brain.SelectedIndex > 0 ? Brain.Models[_brain.SelectedIndex - 1].Id : Brain.Auto; } }
         readonly CheckBox _offer = new CheckBox { Text = "Fido may &offer a thought after I save an entry", AutoSize = true };
+        readonly TextBox _yourName = new TextBox { Width = 200 };
         readonly CheckBox _lookUp = new CheckBox { Text = "&Look things up on Wikipedia and my sites when I ask Fido to (only the question is sent)", AutoSize = true };
         readonly ComboBox _voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
@@ -116,6 +117,7 @@ namespace Fido
             var eOff = new Button { Text = "Disconnect emai&l" };
             con.AddRow("", eOff); eOff.AccessibleName = "Disconnect email";
             var th = Page("Fido's thoughts");
+            th.AddRow("Your name, so Fido knows what to call &you:", _yourName);
             th.AddRow("Fido's &brain:", _brain);
             var getBrain = new Button { Text = "&Download the brain now" };
             th.AddRow("", getBrain); getBrain.AccessibleName = "Download the brain now";
@@ -151,7 +153,7 @@ namespace Fido
             _brain.Items.Add("Automatic: Fido picks Quicker or Smarter for each job.");
             foreach (var m in Brain.Models) _brain.Items.Add(m.Name + ": " + m.Description + (Brain.HasModel(m.Id) ? " Downloaded." : ""));
             _brain.SelectedIndex = Array.FindIndex(Brain.Models, m => m.Id == app.BrainModel) + 1;   // 0 is Automatic
-            _offer.Checked = !app.ThoughtsOfferOff; _lookUp.Checked = !app.LookUpOff;
+            _offer.Checked = !app.ThoughtsOfferOff; _lookUp.Checked = !app.LookUpOff; _yourName.Text = app.YourName ?? "";
             _sites.Text = string.Join("\r\n", app.SearchSites);
             _voice.Items.Add("My screen reader");
             foreach (var v in FidoVoice.Voices()) _voice.Items.Add(v);
@@ -267,7 +269,7 @@ namespace Fido
                 _app.Celsius = _celsius.Checked;
                 _app.BrainModel = ChosenBrain;
                 _app.AutoBrainSet = true;
-                _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked;
+                _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked; _app.YourName = _yourName.Text.Trim();
                 _app.SearchSites = Brain.CleanSiteLines(_sites.Text.Replace("\r\n", "\n").Split('\n'));
                 _app.FidoVoiceName = _voice.SelectedIndex <= 0 ? null : (string)_voice.SelectedItem;
                 FidoVoice.VoiceName = _app.FidoVoiceName;

@@ -699,6 +699,8 @@ namespace Fido
                 var lastMsg = Thoughts.Thread(entry).LastOrDefault();
                 if (Thoughts.Requests(lastMsg != null && lastMsg.FromUser ? lastMsg.Text : entry.Text).Count > 0) { asked = true; promoted = true; }
             }
+            // Fido doesn't add a second thought on his own while his last one hasn't been answered.
+            { var lastT = Thoughts.Thread(entry).LastOrDefault(); if (!asked && lastT != null && !lastT.FromUser) return; }
             if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
             if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
             if (asked && !ThoughtsUi.Ensure(this, _app)) return;
@@ -718,6 +720,7 @@ namespace Fido
             bool replying = lastNote != null && lastNote.FromUser;
             string model = Brain.Pick(_app.BrainModel, wonders.Count > 0 ? Brain.Job.LookUp : replying ? Brain.Job.Reply : Brain.Job.Thought, askText);
             string known = Learn.Known(_journal);
+            string recent = Thoughts.Recent(_journal, entry, DateTime.Now), yourName = _app.YourName;
             var sites = Brain.ParseSites(_app.SearchSites).Take(3).ToList();
             new System.Threading.Thread(() =>
             {
@@ -746,7 +749,7 @@ namespace Fido
                     {
                         bool lookup = lookups.Any(x => x.Extract != null);
                         bool fell;
-                        var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None, lookup ? 220 : 320, true, out fell);
+                        var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known, recent, yourName), System.Threading.CancellationToken.None, lookup ? 220 : 320, true, out fell);
                         note = Thoughts.Note(reply, lookups);
                         if (fell) note.Text += " (The Smarter brain couldn't start, so the Quicker brain answered.)";
                     }
@@ -1315,9 +1318,9 @@ namespace Fido
             lines.Add("  Start or stop recording: Ctrl+R (Escape also stops)");
             lines.Add("  Go to a field: Ctrl+1 date, Ctrl+2 time, Ctrl+3 what you're doing, Ctrl+4 how you're feeling,");
             lines.Add("    Ctrl+5 listening to, Ctrl+6 tags, Ctrl+7 weather, Ctrl+8 the entry itself,");
-            lines.Add("    Ctrl+0 Fido's thoughts and your replies under the entry");
+            lines.Add("    Ctrl+9 Fido's thoughts and your replies under the entry");
             lines.Add("  Or Alt with a field's letter: Alt+D date, Alt+I time, Alt+W doing, Alt+F feeling, Alt+U listening to,");
-            lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry, Ctrl+0 Fido's thoughts and your replies, Ctrl+L or Alt+L the links");
+            lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry, Ctrl+9 Fido's thoughts and your replies, Ctrl+L or Alt+L the links");
             lines.Add("  Play the recording: Ctrl+P");
             lines.Add("  Check spelling: F7");
             lines.Add("  Insert an emoji: Ctrl+J (type a word, Down Arrow to the list, Enter to insert)");

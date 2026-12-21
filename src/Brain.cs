@@ -32,6 +32,10 @@ namespace Fido
         [DataMember(Name = "temperature", Order = 2)] public double Temperature = 0.6;
         [DataMember(Name = "max_tokens", Order = 3)] public int MaxTokens = 320;
         [DataMember(Name = "stream", Order = 4, EmitDefaultValue = true)] public bool Stream;
+        // Keeps Fido from saying the same things over and over.
+        [DataMember(Name = "repeat_penalty", Order = 5)] public double RepeatPenalty = 1.12;
+        [DataMember(Name = "presence_penalty", Order = 6)] public double PresencePenalty = 0.4;
+        [DataMember(Name = "frequency_penalty", Order = 7)] public double FrequencyPenalty = 0.3;
     }
     [DataContract] class ChatChoice { [DataMember(Name = "message")] public ChatMessage Message; }
     [DataContract] class ChatResponse { [DataMember(Name = "choices")] public List<ChatChoice> Choices; }

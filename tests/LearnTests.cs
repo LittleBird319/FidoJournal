@@ -70,7 +70,12 @@ static class LearnTests {
     var tp = Thoughts.Prompt(fe, new List<Related>(), new List<Lookup>(), DateTime.Now);
     Check(tp[1].Value.Contains("The conversation under this entry so far") && !tp[1].Value.Contains("Answer what they said"), "thread in the prompt; Fido spoke last");
     fe.FidoNotes.Add(new FidoNote{ When=new DateTime(2026,12,6,8,0,0), Text="Actually Sam moved.", FromUser=true });
-    Check(Thoughts.Prompt(fe, new List<Related>(), new List<Lookup>(), DateTime.Now)[1].Value.Contains("The user just replied to you. Answer what they said."), "Fido is asked to answer a reply");
+    var rp = Thoughts.Prompt(fe, new List<Related>{ new Related{ Entry = new Entry{ When = new DateTime(2020,1,1), Text = "OLDRELATED" } } }, new List<Lookup>(), DateTime.Now, null, "- Monday: Romeo isn't my dog.", "Jodie");
+    bool alternates = true; for (int ri = 2; ri < rp.Count; ri++) if (rp[ri].Key == rp[ri - 1].Key) alternates = false;
+    Check(rp[0].Key == "system" && rp[0].Value.Contains("The user's name is Jodie.") && rp[0].Value.Contains("never call the user Fido") && alternates
+        && rp[rp.Count - 1].Key == "user" && rp[rp.Count - 1].Value.StartsWith("Actually Sam moved.") && rp[rp.Count - 1].Value.Contains("Answer this message")
+        && rp.Any(m => m.Key == "assistant") && rp[1].Value.Contains("Romeo isn't my dog") && !string.Join(" ", rp.Select(m => m.Value)).Contains("OLDRELATED"),
+        "a reply is a real back-and-forth: " + string.Join(" || ", rp.Select(m => m.Key + ": " + m.Value.Replace("\n", " "))));
     Check(Learn.Answers(tj).Count == 3 && Learn.Answers(tj)[0].Text == "Actually Sam moved.", "replies in the thread count as what the user told Fido, newest first");
     // Links in every part of an entry, and in more than one way of writing them.
     var li = Links.In("Read https://en.wikipedia.org/wiki/Cat_(band). Also (https://b.org/x?y=1), www.example.com/a, example.org, and mail me at jo@example.com or see notes.txt and Dr.Smith.");

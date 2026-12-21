@@ -397,8 +397,8 @@ namespace Fido
             var fields = new Control[] { _date, _time, _doing, _feeling, _music, _tags, _weather, _text };
             for (int i = 0; i < fields.Length; i++)
                 if (keyData == (Keys.Control | (Keys.D1 + i)) || keyData == (Keys.Control | (Keys.NumPad1 + i))) { fields[i].Focus(); return true; }
-            // Ctrl+0 goes to Fido's thoughts and your replies under the entry.
-            if (keyData == (Keys.Control | Keys.D0) || keyData == (Keys.Control | Keys.NumPad0))
+            // Ctrl+9 goes to Fido's thoughts and your replies under the entry.
+            if (keyData == (Keys.Control | Keys.D9) || keyData == (Keys.Control | Keys.NumPad9))
             {
                 if (_thread.Text.Length > 0) _thread.Focus(); else Speech.Say("Nothing has been said under this entry yet.");
                 return true;

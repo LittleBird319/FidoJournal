@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Fido")]
 [assembly: System.Reflection.AssemblyProduct("Fido")]
 [assembly: System.Reflection.AssemblyDescription("A private journal that stays on your computer. Your secrets are safe with me.")]
-[assembly: System.Reflection.AssemblyVersion("3.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.5.0.0")]
 
 namespace Fido
 {
@@ -16,7 +16,7 @@ namespace Fido
     {
         // Version numbers go 0.1, 0.2 ... 0.9, then 1.0, 1.1 ... 1.9, then 2.0, and so on.
         // Keep AssemblyVersion above in step (0.2 is written 0.2.0.0 there).
-        public const string VersionNumber = "3.4";
+        public const string VersionNumber = "3.5";
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
@@ -27,6 +27,7 @@ namespace Fido
             bool tray = Array.Exists(args ?? new string[0], a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
             try { if (Environment.OSVersion.Platform == PlatformID.Win32NT) SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
+            Application.AddMessageFilter(new SelectAllFilter());
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += (s, e) => ShowCrash(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowCrash(e.ExceptionObject as Exception);
@@ -68,6 +69,20 @@ namespace Fido
                 MessageBox.Show("Something went wrong in Fido: " + (ex == null ? "unknown problem" : ex.Message) + "\r\n\r\nYour journal was saved after your last change. Details are in " + log + ".", "Fido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch { }
+        }
+    }
+
+    /// <summary>Ctrl+A selects all the text in any text box (Windows leaves it out of multi-line ones).</summary>
+    class SelectAllFilter : IMessageFilter
+    {
+        const int WM_KEYDOWN = 0x100;
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != WM_KEYDOWN || (Keys)(int)m.WParam != Keys.A || Control.ModifierKeys != Keys.Control) return false;
+            var box = Control.FromHandle(m.HWnd) as TextBoxBase;
+            if (box == null) return false;
+            box.SelectAll();
+            return true;
         }
     }
 }

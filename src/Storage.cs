@@ -88,6 +88,8 @@ namespace Fido
         [DataMember(Order = 50)] public string BrainModel = "auto";
         /// <summary>Set once Automatic has been chosen for someone updating from before it existed.</summary>
         [DataMember(Order = 95)] public bool AutoBrainSet = true;
+        /// <summary>What Fido calls the user.</summary>
+        [DataMember(Order = 96)] public string YourName = "";
         [DataMember(Order = 51)] public bool ThoughtsOfferOff;
         [DataMember(Order = 52)] public bool LookUpOff;
         [DataMember(Order = 53)] public string FidoVoiceName;
