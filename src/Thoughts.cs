@@ -105,7 +105,8 @@ namespace Fido
         {
             var list = new List<string>();
             foreach (Match m in RequestRe.Matches(text ?? "")) list.Add(m.Groups["q"].Value.Trim().TrimEnd('?', ',', ' '));
-            return list.Where(q => q.Length >= 4).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+            // Questions about Fido himself ("what do you think", "what's your favorite") and about the journal ("when did I...") aren't for the web.
+            return list.Where(q => q.Length >= 4 && !Regex.IsMatch(q, @"\b(you|your|yours|yourself)\b", RegexOptions.IgnoreCase) && WhenAsk.Find(q) == null).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
         }
 
         static readonly Regex ThanksRe = new Regex(@"^\s*(?:aw+,?\s+|oh,?\s+|ok(?:ay)?,?\s+)?(?:thank you|thanks|thank ya|thx)\b", RegexOptions.IgnoreCase);
@@ -134,6 +135,7 @@ namespace Fido
             "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. " +
             "Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
             "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
+            "When the user writes to you, \"you\" and \"your\" mean you, Fido, and things of yours (your thoughts, your brain, your opinion); \"I\", \"me\" and \"my\" mean the user. Answer questions about yourself as Fido. " +
             "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
 
         /// <summary>The conversation Fido's brain is given: the rules, the entry, the earlier entries, and anything looked up.</summary>
@@ -309,5 +311,108 @@ namespace Fido
             "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
             "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +
             "Fido's thinking happens on this computer; your journal isn't sent anywhere. When Fido looks something up, only the question goes out: to Wikipedia, and, for sites you've added, to a search engine and that site.";
+    }
+}
+
+namespace Fido
+{
+    /// <summary>
+    /// "When did I last take the dog to the groomer?" Fido finds it in the journal itself (no brain, no web), and says when,
+    /// with the words from that entry.
+    /// </summary>
+    public static class WhenAsk
+    {
+        public enum Kind { Last, First, Count }
+        public class Question { public Kind Kind; public string About; }
+        public class Answer { public string Text; public List<Entry> Found = new List<Entry>(); }
+
+        static readonly System.Text.RegularExpressions.Regex Re = new System.Text.RegularExpressions.Regex(
+            @"\b(?:when|what day|what date)\s+(?:did|was|were|have|had)\s+(?:i|we)\s+(?<k>last|first)?\s*(?<q>[^?.!\n]{3,160})" +
+            @"|\bwhen\s+(?:was|is)\s+the\s+(?<k>last|first)\s+time\s+(?:that\s+)?(?:i|we)\s+(?<q>[^?.!\n]{3,160})" +
+            @"|\bhow\s+long\s+(?:has\s+it\s+been|ago\s+(?:did|was))\s+(?:since\s+)?(?:i|we)\s+(?:last\s+)?(?<q>[^?.!\n]{3,160})" +
+            @"|\bhow\s+(?<n>many\s+times|often)\s+(?:did|have|do)\s+(?:i|we)\s+(?<q>[^?.!\n]{3,160})",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>The question in what the user wrote, or null when there isn't one.</summary>
+        public static Question Find(string text)
+        {
+            var m = Re.Match(text ?? "");
+            if (!m.Success) return null;
+            string about = System.Text.RegularExpressions.Regex.Replace(m.Groups["q"].Value, @"\b(last|ever|before|in my (journal|diary)|according to my (journal|diary)|so far)\b", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            about = System.Text.RegularExpressions.Regex.Replace(about, @"\s+", " ").Trim().TrimEnd(',', ' ');
+            if (about.Length < 3) return null;
+            var k = m.Groups["n"].Success ? Kind.Count : m.Groups["k"].Value.ToLowerInvariant() == "first" ? Kind.First : Kind.Last;
+            return new Question { Kind = k, About = about };
+        }
+
+        static readonly HashSet<string> Common = new HashSet<string>("take took taken go went gone get got make made did doe done had have put come came see saw seen give gave say said tell told need want start finish".Split(' '));
+
+        /// <summary>The words to look for: the ones that matter, without common verbs when there's anything else.</summary>
+        public static List<string> Keys(string about)
+        {
+            var words = Thoughts.Words(about).Distinct().ToList();
+            var rare = words.Where(w => !Common.Contains(w)).ToList();
+            return rare.Count > 0 ? rare : words;
+        }
+
+        static bool Has(HashSet<string> entryWords, string key)
+        {
+            if (entryWords.Contains(key)) return true;
+            if (key.Length < 4) return false;
+            // "groomer" and "groom", "walk" and "walking": the same word, give or take an ending.
+            return entryWords.Any(w => w.Length >= 4 && (w.StartsWith(key) || key.StartsWith(w)) && Math.Abs(w.Length - key.Length) <= 3);
+        }
+
+        /// <summary>Entries about it, oldest first. All the words must be there; with three or more, all but one will do.</summary>
+        public static List<Entry> Matches(Journal j, string about, Entry skip = null)
+        {
+            var keys = Keys(about);
+            if (keys.Count == 0) return new List<Entry>();
+            var scored = new List<KeyValuePair<Entry, int>>();
+            foreach (var e in j.Entries)
+            {
+                if (e == skip || Learn.IsFidos(e) || string.IsNullOrWhiteSpace(e.Text) || Find(e.Text) != null && e.Text.Length < 200) continue;   // not the question itself
+                var words = new HashSet<string>(Thoughts.Words(e.Text + " " + e.DoingText() + " " + string.Join(" ", e.Tags) + " " + string.Join(" ", e.Attachments.Select(a => a.Name + " " + a.Seen))));
+                int hits = keys.Count(k => Has(words, k));
+                if (hits > 0) scored.Add(new KeyValuePair<Entry, int>(e, hits));
+            }
+            int need = keys.Count >= 3 ? keys.Count - 1 : keys.Count;
+            return scored.Where(x => x.Value >= need).Select(x => x.Key).OrderBy(e => e.When).ToList();
+        }
+
+        /// <summary>The sentence of an entry that says the most about it.</summary>
+        public static string Sentence(Entry e, string about)
+        {
+            var keys = Keys(about);
+            var sentences = System.Text.RegularExpressions.Regex.Matches(e.Text ?? "", @"[^.!?\n]+[.!?]*").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Where(s => s.Length > 0).ToList();
+            if (sentences.Count == 0) return "";
+            var best = sentences.OrderByDescending(s => { var w = new HashSet<string>(Thoughts.Words(s)); return keys.Count(k => Has(w, k)); }).First();
+            return best.Length > 240 ? best.Substring(0, 240).TrimEnd() + "..." : best;
+        }
+
+        static string Ago(DateTime when, DateTime now)
+        {
+            int days = (now.Date - when.Date).Days;
+            if (days == 0) return "today";
+            if (days == 1) return "yesterday";
+            if (days < 14) return DateText.Count(days, "day", "days") + " ago";
+            if (days < 60) return DateText.Count(days / 7, "week", "weeks") + " ago";
+            if (days < 730) return DateText.Count(days / 30, "month", "months") + " ago";
+            return DateText.Count(days / 365, "year", "years") + " ago";
+        }
+
+        public static Answer Ask(Journal j, Question q, DateTime now, Entry skip = null)
+        {
+            var a = new Answer { Found = Matches(j, q.About, skip) };
+            if (a.Found.Count == 0) { a.Text = "I couldn't find anything in your journal about " + q.About + ". Try other words, the ones you'd have used when you wrote about it."; return a; }
+            var pick = q.Kind == Kind.First ? a.Found.First() : a.Found.Last();
+            string times = a.Found.Count == 1 ? "That's the only time you wrote about it." : "You wrote about it " + DateText.Count(a.Found.Count, "time", "times") + ", first on " + DateText.Date(a.Found.First().When) + ".";
+            string said = Sentence(pick, q.About);
+            if (q.Kind == Kind.Count)
+                a.Text = a.Found.Count == 1 ? "You wrote about that once, on " + DateText.Date(pick.When) + "." : "You wrote about that " + DateText.Count(a.Found.Count, "time", "times") + ", from " + DateText.Date(a.Found.First().When) + " to " + DateText.Date(a.Found.Last().When) + ".";
+            else
+                a.Text = "The " + (q.Kind == Kind.First ? "first" : "last") + " time you wrote about it was " + DateText.Date(pick.When) + " (" + Ago(pick.When, now) + ")" + (said.Length > 0 ? ": \u201C" + said + "\u201D " : ". ") + (q.Kind == Kind.Last ? times : a.Found.Count > 1 ? "The last time was " + DateText.Date(a.Found.Last().When) + "." : times);
+            return a;
+        }
     }
 }

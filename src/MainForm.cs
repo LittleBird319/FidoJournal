@@ -204,12 +204,14 @@ namespace Fido
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
+            Add("&Go", "&When did I...? (ask your journal)", Keys.Control | Keys.Shift | Keys.W, "Ctrl+Shift+W", () => { using (var w = new WhenWindow(_journal)) { w.ShowDialog(this); if (w.GoToEntry != null) { Select(w.GoToEntry); Speech.Say(DateText.DateAndTime(w.GoToEntry.When), false); } } });
             Add("&Go", "&Reminders", Keys.Control | Keys.Shift | Keys.K, "Ctrl+Shift+K", () => { using (var w = new RemindersWindow(Reminders)) w.ShowDialog(this); });
             Add("Fi&do", "&What do you think? (Fido's thoughts on this entry)", Keys.Control | Keys.T, "Ctrl+T", () => { var e = Selected; if (e != null) Think(e, true); });
             Add("Fi&do", "&Remove the last message in this entry's conversation with Fido", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
             Add("Fi&do", "Reply to &Fido (in the conversation under the entry)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", ReplyToFido);
             Add("Fi&do", "&Move this entry into another entry's conversation", Keys.Control | Keys.Shift | Keys.O, "Ctrl+Shift+O", MoveEntry);
+            Add("&File", "Save as Word documents by year (ex&port)", Keys.Control | Keys.Shift | Keys.X, "Ctrl+Shift+X", () => ExportUi.Run(this, _journal, _password));
             Add("&File", "Add &files to this entry", Keys.Control | Keys.Shift | Keys.D, "Ctrl+Shift+D", AddFilesToEntry);
             Add("Fi&do", "What's in this entry's &pictures?", Keys.Control | Keys.Shift | Keys.P, "Ctrl+Shift+P", LookAtEntry);
             Add("Fi&do", "Look at all my pictures, so they can be &found", Keys.None, "", LookAtAll);
@@ -674,6 +676,21 @@ namespace Fido
                 // Fido's own entry: it only speaks again when the user has just replied to it.
                 var last = Thoughts.Thread(entry).LastOrDefault();
                 if (!asked || last == null || !last.FromUser) { if (asked) Speech.Say("That's Fido's own entry. To answer it, press Control Shift F."); return; }
+            }
+            // "When did I last...?" asked of Fido is answered from the journal itself: no brain, no web, and right away.
+            {
+                var lastU = Thoughts.Thread(entry).LastOrDefault();
+                bool reply = lastU != null && lastU.FromUser;
+                string said = reply ? lastU.Text : entry.Text;
+                var wq = reply || System.Text.RegularExpressions.Regex.IsMatch(said ?? "", @"\bfido\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? WhenAsk.Find(said) : null;
+                if (wq != null && (reply || asked || !entry.FidoNotes.Any(n => !n.FromUser)))
+                {
+                    var ans = WhenAsk.Ask(_journal, wq, DateTime.Now, entry);
+                    var wn = new FidoNote { When = DateText.ToMinute(DateTime.Now), Text = ans.Text };
+                    entry.FidoNotes.Add(wn); Save(); RefillLater(entry); Sounds.Play(Sound.Words);
+                    SayThought("Fido says: " + ans.Text + " Control Shift W lists every entry about it.");
+                    return;
+                }
             }
             // Something you asked Fido outright ("Fido, look up Luke 1:35") is always answered, even in a short entry, and even if his unprompted thoughts are off.
             bool promoted = false;

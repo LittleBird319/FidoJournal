@@ -7,6 +7,16 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 3.4
+- Save your journal as Word documents, one for each year (File menu, Ctrl+Shift+X), to keep a copy somewhere else.
+  Dates and times are headings, so H jumps from day to day in Word. Fido's thoughts and your replies can be included,
+  and the documents can be locked with your journal's password. Fido's Word importer can read them back.
+- "When did I...?" Ask your journal (Ctrl+Shift+W), or ask Fido in a reply: "When did I last take the dog to the
+  groomer?", "When was the first time I went to the lake?", "How many times did I make pancakes?" Fido finds it in
+  your entries right away, with the date and your own words, and lists every entry about it.
+- When you write "you" or "your" to Fido, he knows you mean him. Questions about Fido himself ("what do you think?")
+  are no longer looked up on the web.
+
 What's new in 3.3
 - Fixed the spelling check asking about a word again and again after you chose Ignore.
 

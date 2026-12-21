@@ -106,6 +106,37 @@ static class ThoughtTests {
     var lj = Brain.LookJson(new byte[]{ 1, 2, 3 }, "a \"good\" dog\\nap\n");
     Check(lj.Contains("data:image/jpeg;base64,AQID") && lj.Contains("a \\\"good\\\" dog\\\\nap\\u000a"), "picture request is escaped: " + lj);
     System.IO.File.WriteAllText("build/look.json", lj);
+    // 3.4: when did I, you means Fido, Word export.
+    var wj = new Journal();
+    wj.Entries.Add(new Entry{ When = new DateTime(2025,3,2,10,0,0), Text = "Took the dog to the groomer today. He came back fluffy." });
+    wj.Entries.Add(new Entry{ When = new DateTime(2026,11,20,9,0,0), Text = "Long day. The dog had his grooming appointment and smelled great." });
+    wj.Entries.Add(new Entry{ When = new DateTime(2026,12,1,9,0,0), Text = "Made pancakes for breakfast." });
+    var wq = WhenAsk.Find("Fido, when did I last take the dog to the groomer?");
+    Check(wq != null && wq.Kind == WhenAsk.Kind.Last && wq.About == "take the dog to the groomer", "when question found: " + (wq == null ? "" : wq.About));
+    var wa = WhenAsk.Ask(wj, wq, new DateTime(2026,12,21));
+    Check(wa.Found.Count == 2 && wa.Text.StartsWith("The last time you wrote about it was Friday, November 20, 2026 (one month ago)") || wa.Text.Contains("November 20, 2026"), "when answered: " + wa.Text);
+    var wf = WhenAsk.Ask(wj, WhenAsk.Find("When was the first time I went to the groomer"), new DateTime(2026,12,21));
+    Check(wf.Text.Contains("March 2, 2025") && wf.Text.Contains("groomer today"), "first time: " + wf.Text);
+    var wc = WhenAsk.Ask(wj, WhenAsk.Find("how many times did I make pancakes"), new DateTime(2026,12,21)); Check(wc.Text == "You wrote about that once, on Tuesday, December 1, 2026.", "count: " + wc.Text);
+    Check(WhenAsk.Ask(wj, WhenAsk.Find("when did I go skydiving"), DateTime.Now).Found.Count == 0, "nothing found is said");
+    Check(Thoughts.Requests("Fido, when did I last go to the vet?").Count == 0 && Thoughts.Requests("Fido, what do you think about it?").Count == 0 && Thoughts.Requests("Fido, why do cats purr?").Count == 1, "journal and you-questions aren't looked up");
+    Check(Thoughts.Rules.Contains("\"you\" and \"your\" mean you, Fido"), "you means Fido");
+    var paras = WordExport.Paragraphs(wj, 2026, true);
+    Check(paras[0].Value == "Fido Journal, 2026" && paras[1].Key == "Heading1" && paras[1].Value == "Friday, November 20, 2026" && paras[2].Key == "Heading2" && paras[2].Value == "9:00 AM", "export layout");
+    var docx = WordExport.Docx(paras);
+    var back = WordReader.FromParagraphs(WordReader.Paragraphs(docx), TimeSpan.Zero);
+    Check(back.Entries.Count == 2 && back.Entries[0].When == new DateTime(2026,11,20,9,0,0) && back.Entries[1].Text.StartsWith("Made pancakes"), "export reads back as a Word diary: " + back.Entries.Count);
+    var lockedDoc = WordExport.Year(wj, 2025, true, "secret pw");
+    Check(OfficeCrypto.IsLocked(lockedDoc), "locked document is a locked Office file");
+    var unlocked = OfficeCrypto.Unlock(lockedDoc, "secret pw");
+    Check(WordReader.FromParagraphs(WordReader.Paragraphs(unlocked), TimeSpan.Zero).Entries.Count == 1, "Fido opens his own locked document");
+    try { OfficeCrypto.Unlock(lockedDoc, "wrong"); Check(false, "wrong password refused"); } catch (WrongPasswordException) { }
+    System.IO.Directory.CreateDirectory("build/export"); System.IO.File.WriteAllBytes("build/export/locked.docx", lockedDoc); System.IO.File.WriteAllBytes("build/export/plain.docx", docx);
+    var bj = new Journal(); var rnd = new Random(5);
+    for (int k = 0; k < 3000; k++) bj.Entries.Add(new Entry{ When = new DateTime(2024,1,1).AddHours(k * 2.9), Text = string.Join(" ", Enumerable.Range(0, 80).Select(x => "word" + rnd.Next(100000))) + " & <done> \u201Cquoted\u201D" });
+    var big = WordExport.Year(bj, 2024, true, "pw");
+    Check(WordReader.FromParagraphs(WordReader.Paragraphs(OfficeCrypto.Unlock(big, "pw")), TimeSpan.Zero).Entries.Count == bj.Entries.Count(e => e.When.Year == 2024), "a big locked year reads back whole");
+    System.IO.File.WriteAllBytes("build/export/big.docx", big);
     return fails;
   }
 }
