@@ -638,7 +638,9 @@ namespace Fido
             if (!_app.OpinionNoticeShown) { _app.OpinionNoticeShown = true; Storage.SaveAppSettings(_app); ThoughtsUi.ShowNotice(this); }
             if (asked && _journal.Learning == null && _journal.Entries.Count(x => !Learn.IsFidos(x)) >= 5) OfferLearning(true);
             var related = Thoughts.Relevant(_journal, entry, 6);
-            var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Wonders(entry.Text);
+            // Fido only looks something up (and gives a link) when the user asks him to: in the entry, or in their latest reply.
+            var lastNote = Thoughts.Thread(entry).LastOrDefault();
+            var wonders = _app.LookUpOff ? new List<string>() : Thoughts.Requests(lastNote != null && lastNote.FromUser ? lastNote.Text : entry.Text);
             if (!asked && !Thoughts.WorthOffering(related, wonders)) return;
             _thinking = true;
             if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }

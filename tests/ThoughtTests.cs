@@ -16,10 +16,13 @@ static class ThoughtTests {
     Check(rel.Count >= 2 && rel[0].Entry.When.Month == 3 || rel[0].Entry.When.Month == 9, "the coffee entries come first: " + string.Join(", ", rel.Take(3).Select(r => r.Entry.When.Month + ":" + r.Score.ToString("0.0"))));
     Check(rel.Take(2).All(r => r.Entry.Text.Contains("coffee")), "both coffee entries in the top two");
     Check(!rel.Take(2).Any(r => r.Entry.Text.Contains("Laundry")), "ordinary days aren't brought up");
-    var wonders = Thoughts.Wonders(now.Text);
-    Check(wonders.Count == 1 && wonders[0] == "caffeine affects sleep", "a wondering found: " + string.Join("|", wonders));
-    Check(Thoughts.Wonders("Why do cats purr? Anyway, bed.").SequenceEqual(new[]{ "Why do cats purr" }), "a question found");
-    Check(Thoughts.Wonders("I walked the dog. It rained.").Count == 0, "nothing to wonder about");
+    var wonders = Thoughts.Requests(now.Text + " Fido, look up whether caffeine affects sleep.");
+    Check(wonders.Count == 1 && wonders[0] == "whether caffeine affects sleep", "an ask found: " + string.Join("|", wonders));
+    Check(Thoughts.Requests(now.Text).Count == 0, "I wonder is not an ask");
+    Check(Thoughts.Requests("Why do cats purr? Why is this happening to me? I'm looking for a new job.").Count == 0, "rhetorical questions and diary lines are not asks");
+    Check(Thoughts.Requests("Fido, why do cats purr?").SequenceEqual(new[]{ "why do cats purr" }), "a question to Fido");
+    Check(Thoughts.Requests("Can you look up how tall Everest is? Thanks.").SequenceEqual(new[]{ "how tall Everest is" }), "can you look up");
+    Check(Thoughts.Requests("Hard day. Look up the opening hours for the vet.").Count == 1, "an order");
     Check(Thoughts.SearchWords("Why do cats purr") == "cats purr" && Thoughts.SearchWords("caffeine affects sleep") == "caffeine affects sleep", "search words: " + Thoughts.SearchWords("Why do cats purr"));
     Check(Thoughts.WorthOffering(rel, wonders) && !Thoughts.WorthOffering(new List<Related>(), new List<string>()), "Fido speaks up only when there's something to say");
     var lookups = new List<Lookup>{ new Lookup{ Question="caffeine affects sleep", Title="Caffeine", Extract="Caffeine is a stimulant. It can disrupt sleep.", Url="https://en.wikipedia.org/wiki/Caffeine" } };

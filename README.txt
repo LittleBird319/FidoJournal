@@ -7,6 +7,11 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.0
+- Fido only looks things up, and only gives a link, when you ask him to: for example "Fido, look up why dogs dream"
+  or "Can you find out who wrote it?", in an entry or in a reply. A question you ask yourself, or "I wonder",
+  no longer sends him to Wikipedia. He is also told never to write web addresses himself.
+
 What's new in 1.9
 - Ctrl+L (or Alt+L) now works inside the entry window too. It lists the links in the entry and in Fido's thoughts and
   your replies, and opens the one you choose. Before, only the main window had it.

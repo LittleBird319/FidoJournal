@@ -95,6 +95,19 @@ namespace Fido
             return list.Where(q => q.Length >= 4).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
         }
 
+        static readonly Regex RequestRe = new Regex(
+            @"(?:^|[.!?\n]\s*)(?:fido,?\s+)?(?:please\s+)?(?:look up|look into|look for|search for|search up|find out|find|google)\s+(?<q>[^.!?\n]{3,160})" +
+            @"|\b(?:can|could|would|will) you (?:please )?(?:look up|look into|look for|search for|find out|find|tell me(?: about)?)\s+(?<q>[^.!?\n]{3,160})" +
+            @"|\bfido,?\s+(?<q>(?:what|who|why|how|when|where|does|do|is|are)\s[^.!?\n]{3,160})", RegexOptions.IgnoreCase);
+
+        /// <summary>Things the user has asked Fido outright to look up: "Fido, look up why dogs dream", "Can you find out who wrote it?". A question in a diary entry, or "I wonder", is not an ask.</summary>
+        public static List<string> Requests(string text)
+        {
+            var list = new List<string>();
+            foreach (Match m in RequestRe.Matches(text ?? "")) list.Add(m.Groups["q"].Value.Trim().TrimEnd('?', ',', ' '));
+            return list.Where(q => q.Length >= 4).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+        }
+
         /// <summary>Words to search Wikipedia with: the question without its little words.</summary>
         public static string SearchWords(string question)
         {
@@ -107,7 +120,7 @@ namespace Fido
             "You are Fido, the user's private journal, speaking as a warm, honest friend who has read their diary. You are not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and you never act like one or give professional advice. " +
             "You may give your opinion, based only on what the user has written in earlier entries: for example, that something didn't work out for them before, or that something tends to make them happy. When you do, say which entry it comes from by its date, so they can judge for themselves, and say it as an opinion, not a fact. " +
             "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. " +
-            "If the user wondered about something and an encyclopedia text is given, answer briefly from that text only, and name the source as Wikipedia with the article's title. If no text is given, say you couldn't look it up. " +
+            "Only when the user has asked you to look something up, and an encyclopedia text is given, answer briefly from that text only, and name the source as Wikipedia with the article's title. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
             "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
             "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
 
@@ -235,7 +248,7 @@ namespace Fido
 
         public const string OpinionNotice =
             "About Fido's opinions\r\n\r\n" +
-            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can reply to it, and to any of Fido's thoughts, in the conversation under the entry (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and it can look up things you wonder about on Wikipedia and name the source. These are a diary's observations, not advice. " +
+            "Fido learns about you only from what you write in your journal. If you like, it reads your whole journal (Ctrl+Shift+L) and writes one entry about what it has learned; you can reply to it, and to any of Fido's thoughts, in the conversation under the entry (Ctrl+Shift+F), and what you tell Fido directly always counts most. Based on all that, it may share an opinion, such as reminding you that something didn't work out the last time you tried it, and when you ask it to look something up, it can check Wikipedia and name the source. These are a diary's observations, not advice. " +
             "Fido is not a doctor, therapist, counselor, lawyer, financial adviser or any other professional, and it should never be treated as one under any circumstances.\r\n\r\n" +
             "Like any AI, Fido can make mistakes: it can misunderstand an entry, connect things that aren't connected, or get a fact wrong. It knows only what you've told it.\r\n\r\n" +
             "What you do with Fido's opinions is always your choice. The creator of Fido isn't responsible for any decisions you make based on them. If you need professional help, please reach out to a qualified person.\r\n\r\n" +

@@ -31,7 +31,7 @@ namespace Fido
         readonly Label _emailNow = new Label { AutoSize = false };
         readonly ComboBox _brain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _offer = new CheckBox { Text = "Fido may &offer a thought after I save an entry", AutoSize = true };
-        readonly CheckBox _lookUp = new CheckBox { Text = "&Look up things I wonder about on Wikipedia (only the question is sent)", AutoSize = true };
+        readonly CheckBox _lookUp = new CheckBox { Text = "&Look things up on Wikipedia when I ask Fido to (only the question is sent)", AutoSize = true };
         readonly ComboBox _voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly CheckBox _updates = new CheckBox { Text = "Check for &updates when Fido opens", AutoSize = true };
         readonly CheckBox _fillers = new CheckBox { Text = "&Remove filler words (um, uh) from recordings", AutoSize = true };
