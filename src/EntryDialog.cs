@@ -357,9 +357,11 @@ namespace Fido
             Audio.Play(file, temp);
         }
 
-        void EditAttachments()
+        void EditAttachments() { EditAttachments(false); }
+
+        void EditAttachments(bool addNow)
         {
-            using (var w = new AttachmentsWindow(_attachments, _ctx.JournalFile, _ctx.Password, "Attachments for this entry"))
+            using (var w = new AttachmentsWindow(_attachments, _ctx.JournalFile, _ctx.Password, "Attachments for this entry") { AddWhenShown = addNow })
             {
                 w.ShowDialog(this);
                 _removedAttachments.AddRange(w.Removed);
@@ -412,6 +414,7 @@ namespace Fido
             if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }
             if (keyData == Keys.F7) { CheckSpelling(); return true; }
             if (keyData == Keys.F8) { EditAttachments(); return true; }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.D)) { EditAttachments(true); return true; }
             if (keyData == (Keys.Control | Keys.J)) { EmojiPicker.InsertInto(this, ActiveControl as TextBox ?? _lastBox ?? _text); return true; }
             if (keyData == (Keys.Control | Keys.P)) { PlayNewest(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);

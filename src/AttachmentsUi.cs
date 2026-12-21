@@ -58,6 +58,23 @@ namespace Fido
             catch (Exception ex) { Ui.Problem(owner, "Windows has no program to open this kind of file: " + ex.Message); }
         }
 
+        /// <summary>The Windows file picker for attachments. Null if nothing was chosen; big files are checked with the user.</summary>
+        public static List<string> PickFiles(IWin32Window owner)
+        {
+            using (var d = new OpenFileDialog { Title = "Attach files", Multiselect = true, Filter = "All files|*.*|Pictures|*.jpg;*.jpeg;*.png;*.gif;*.heic;*.bmp|Audio|*.wav;*.mp3;*.m4a;*.wma;*.ogg|Documents|*.pdf;*.docx;*.doc;*.txt" })
+            {
+                if (d.ShowDialog(owner) != DialogResult.OK) return null;
+                var list = new List<string>();
+                foreach (var f in d.FileNames)
+                {
+                    long len = 0; try { len = new FileInfo(f).Length; } catch { }
+                    if (len > 200L * 1024 * 1024 && !Ui.YesNo(owner, Path.GetFileName(f) + " is very big (" + (len / 1024 / 1024) + " MB). Attach it anyway?", false)) continue;
+                    list.Add(f);
+                }
+                return list.Count > 0 ? list : null;
+            }
+        }
+
         /// <summary>Fido's leftover unlocked copies (made to open attachments) are deleted when Fido starts and closes.</summary>
         public static void CleanTemporary()
         {
@@ -95,7 +112,7 @@ namespace Fido
                 else if (e.KeyCode == Keys.Insert || (e.Control && e.KeyCode == Keys.O)) { AddFiles(); e.Handled = true; }
             };
             Fill(0);
-            Shown += (s, e) => { _list.Focus(); Speech.Say(_items.Count == 0 ? "No attachments. Choose Add files to attach some." : DateText.Count(_items.Count, "attachment", "attachments") + ". Enter opens, F2 describes, Delete removes.", false); };
+            Shown += (s, e) => { if (AddWhenShown) { BeginInvoke((Action)AddFiles); return; } _list.Focus(); Speech.Say(_items.Count == 0 ? "No attachments. Choose Add files to attach some." : DateText.Count(_items.Count, "attachment", "attachments") + ". Enter opens, F2 describes, Delete removes.", false); };
             FormClosing += (s, e) => Audio.StopPlaying();
         }
 
@@ -123,25 +140,18 @@ namespace Fido
 
         AttachmentItem Sel { get { int i = _list.SelectedIndex; return i >= 0 && i < _items.Count ? _items[i] : null; } }
 
-        void AddFiles()
+        public void AddFiles()
         {
-            using (var d = new OpenFileDialog { Title = "Attach files", Multiselect = true, Filter = "All files|*.*|Pictures|*.jpg;*.jpeg;*.png;*.gif;*.heic;*.bmp|Audio|*.wav;*.mp3;*.m4a;*.wma;*.ogg|Documents|*.pdf;*.docx;*.doc;*.txt" })
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                int added = 0;
-                foreach (var f in d.FileNames)
-                {
-                    long len = 0; try { len = new FileInfo(f).Length; } catch { }
-                    if (len > 200L * 1024 * 1024 && !Ui.YesNo(this, Path.GetFileName(f) + " is very big (" + SizeText(len) + "). Attach it anyway?", false)) continue;
-                    _items.Add(new AttachmentItem { PendingPath = f, Name = Attachments.NameFor(f) });
-                    added++;
-                }
-                if (added == 0) return;
-                Changed = true;
-                Fill(_items.Count - 1);
-                Speech.Say(DateText.Count(added, "file", "files") + " attached. Press F2 to describe " + (added == 1 ? "it" : "each one") + ", so it makes sense later.");
-            }
+            var files = Attachments.PickFiles(this);
+            if (files == null) return;
+            foreach (var f in files) _items.Add(new AttachmentItem { PendingPath = f, Name = Attachments.NameFor(f) });
+            Changed = true;
+            Fill(_items.Count - 1);
+            Speech.Say(DateText.Count(files.Count, "file", "files") + " attached. Fido describes pictures by himself once the entry is saved; F2 lets you add a name of your own.");
         }
+
+        /// <summary>Opens the file picker as soon as the window shows (Ctrl+Shift+D in the entry window).</summary>
+        public bool AddWhenShown;
 
         void OpenSelected() { var it = Sel; if (it != null) Attachments.Open(this, it, _journalFile, _password); }
 

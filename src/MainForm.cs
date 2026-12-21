@@ -208,6 +208,7 @@ namespace Fido
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
             Add("Fi&do", "Reply to &Fido (in the conversation under the entry)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", ReplyToFido);
             Add("Fi&do", "&Move this entry into another entry's conversation", Keys.Control | Keys.Shift | Keys.O, "Ctrl+Shift+O", MoveEntry);
+            Add("&File", "Add &files to this entry", Keys.Control | Keys.Shift | Keys.D, "Ctrl+Shift+D", AddFilesToEntry);
             Add("Fi&do", "What's in this entry's &pictures?", Keys.Control | Keys.Shift | Keys.P, "Ctrl+Shift+P", LookAtEntry);
             Add("Fi&do", "Look at all my pictures, so they can be &found", Keys.None, "", LookAtAll);
             Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
@@ -1051,7 +1052,7 @@ namespace Fido
             var e = Selected;
             if (e == null) return;
             if (Audio.Playing) { Audio.StopPlaying(); Speech.Say("Stopped."); return; }
-            if (e.Attachments.Count == 0) { Speech.Say("This entry has no attachments. Open the entry and press F8 to add some."); return; }
+            if (e.Attachments.Count == 0) { Speech.Say("This entry has no attachments. Control Shift D adds some."); return; }
             var items = e.Attachments.Select(a => new AttachmentItem { Saved = a, Name = a.Name }).ToList();
             if (items.Count == 1) { Attachments.Open(this, items[0], _app.JournalFile, _password); return; }
             using (var w = new AttachmentsWindow(items, _app.JournalFile, _password, "Attachments"))

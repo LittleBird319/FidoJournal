@@ -52,6 +52,12 @@ namespace Fido
 
         public static List<Attachment> In(Entry e) { return e.Attachments.Where(a => Attachments.IsPicture(Path.GetExtension(a.File).ToLowerInvariant())).ToList(); }
 
+        /// <summary>Fido's thought about a picture he has just looked at.</summary>
+        public static FidoNote Note(Attachment a)
+        {
+            return new FidoNote { When = DateText.ToMinute(DateTime.Now), Text = "I looked at your picture \"" + a.Name + "\". " + a.Seen };
+        }
+
         public static string Said(IEnumerable<Attachment> pictures)
         {
             return string.Join(" ", pictures.Where(a => !string.IsNullOrEmpty(a.Seen)).Select(a => a.Name + ": " + a.Seen));
@@ -67,7 +73,7 @@ namespace Fido
         {
             var unseen = Pictures.In(entry).Where(a => string.IsNullOrEmpty(a.Seen)).ToList();
             if (unseen.Count == 0 || _looking || !Brain.Ready(Brain.Eyes.Id)) { Think(entry, false); return; }
-            Look(unseen, false, () => Think(entry, false));
+            Look(unseen, false, () => { SayThought("Fido looked at your " + (unseen.Count == 1 ? "picture" : "pictures") + ". " + Pictures.Said(unseen)); Think(entry, false); });
         }
 
         /// <summary>Ctrl+Shift+P: says what's in the selected entry's pictures, looking first if Fido hasn't yet.</summary>
@@ -81,7 +87,29 @@ namespace Fido
             if (unseen.Count == 0) { SayThought(Pictures.Said(all)); return; }
             if (_looking) { Speech.Say("Fido is still looking at pictures."); return; }
             if (!ThoughtsUi.EnsureEyes(this)) return;
-            Look(unseen, true, () => SayThought(Pictures.Said(all)));
+            Look(unseen, true, () => SayThought(Pictures.Said(all) + " It's in the entry, under Fido's thoughts. Control Shift F replies."));
+        }
+
+        /// <summary>Ctrl+Shift+D: attaches files to the selected entry straight away; Fido then looks at any pictures.</summary>
+        void AddFilesToEntry()
+        {
+            var e = Selected;
+            if (e == null) { Speech.Say("Select an entry first."); return; }
+            if (Learn.IsFidos(e)) { Speech.Say("That's Fido's own entry, so files can't be attached to it."); return; }
+            var files = Attachments.PickFiles(this);
+            if (files == null) return;
+            int added = 0;
+            foreach (var f in files)
+                try { e.Attachments.Add(Media.Add(_app.JournalFile, _password, f, Attachments.NameFor(f))); added++; }
+                catch (Exception ex) { Ui.Problem(this, System.IO.Path.GetFileName(f) + " couldn't be attached: " + ex.Message); }
+            if (added == 0) return;
+            e.Changed = DateTime.Now;
+            Save(); Refill(e);
+            Sounds.Play(Sound.Saved);
+            var unseen = Pictures.In(e).Where(a => string.IsNullOrEmpty(a.Seen)).ToList();
+            bool look = unseen.Count > 0 && !_looking && Brain.Ready(Brain.Eyes.Id);
+            Speech.Say(DateText.Count(added, "file", "files") + " attached." + (look ? " Fido is looking at the " + (unseen.Count == 1 ? "picture." : "pictures.") : unseen.Count > 0 ? " Control Shift P has Fido look at it." : ""), false);
+            if (look) Look(unseen, false, () => SayThought(Pictures.Said(unseen) + " It's in the entry, under Fido's thoughts."));
         }
 
         /// <summary>Looks at every picture Fido hasn't seen yet, so searching can find them.</summary>
@@ -111,7 +139,15 @@ namespace Fido
                     {
                         var seen = Brain.Look(Pictures.SmallJpeg(file, password, a), a.Name, CancellationToken.None);
                         var picture = a;
-                        Invoke((Action)(() => { if (ReferenceEquals(journal, _journal) && _unlocked) { picture.Seen = seen.Replace("\r", " ").Replace("\n", " "); Save(); } }));
+                        Invoke((Action)(() =>
+                        {
+                            if (!ReferenceEquals(journal, _journal) || !_unlocked) return;
+                            picture.Seen = seen.Replace("\r", " ").Replace("\n", " ");
+                            // What Fido saw goes into the conversation under the entry too, so it reads as one of his thoughts and he remembers it when you reply.
+                            var owner = journal.Entries.FirstOrDefault(x => x.Attachments.Contains(picture));
+                            if (owner != null) { owner.FidoNotes.Add(Pictures.Note(picture)); RefillLater(owner); }
+                            Save();
+                        }));
                     }
                     catch (ArgumentException) { failed++; why = "this kind of picture can't be opened (HEIC pictures, for one)."; }
                     catch (Exception ex) { failed += unseen.Count - unseen.IndexOf(a); why = ex.Message; break; }   // the brain itself failed: the rest would too

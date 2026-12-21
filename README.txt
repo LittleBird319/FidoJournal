@@ -7,6 +7,12 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 3.2
+- What Fido sees in a picture now goes into the conversation under the entry, as one of Fido's thoughts, so he
+  remembers it when you reply. There's no need to describe pictures yourself (F2 is still there for a name of your own).
+- Ctrl+Shift+D adds files to the selected entry, from the main window or the entry window. Fido looks at any pictures
+  straight away.
+
 What's new in 3.1
 - Saying thank you to Fido gets a "you're welcome", and no longer brings back his last search. He is also told not to
   repeat something he has already looked up.
