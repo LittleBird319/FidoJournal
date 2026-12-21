@@ -73,7 +73,7 @@ namespace Fido
             AddRow("Weathe&r:", _weather);
             AddRow("", _getWeather); _getWeather.AccessibleName = "Get the weather";
             AddRow("&Entry:", _text);
-            AddRow("Fido's thoughts and your rep&lies:", _thread);
+            AddRow("Fido's thoughts and your replies:", _thread);
             _thread.AccessibleName = "Fido's thoughts and your replies";
             AddRow("", _record); _record.AccessibleName = "Record";
             AddRow("", _transcribeFile); _transcribeFile.AccessibleName = "Transcribe an audio file";
@@ -399,6 +399,14 @@ namespace Fido
             if (keyData == (Keys.Control | Keys.D0) || keyData == (Keys.Control | Keys.NumPad0))
             {
                 if (_thread.Text.Length > 0) _thread.Focus(); else Speech.Say("Nothing has been said under this entry yet.");
+                return true;
+            }
+            // Ctrl+L or Alt+L lists the links in this entry and the conversation under it, and opens the one you choose.
+            if (keyData == (Keys.Control | Keys.L) || keyData == (Keys.Alt | Keys.L))
+            {
+                var found = Links.In(_text.Text + "\n" + _thread.Text);
+                foreach (var l in Links.InEntry(_entry, _journal)) if (!found.Contains(l, StringComparer.OrdinalIgnoreCase)) found.Add(l);
+                Ui.OpenLinks(this, found);
                 return true;
             }
             if (keyData == Keys.Escape && Audio.Recording) { ToggleRecording(); return true; }

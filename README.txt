@@ -7,6 +7,12 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 1.9
+- Ctrl+L (or Alt+L) now works inside the entry window too. It lists the links in the entry and in Fido's thoughts and
+  your replies, and opens the one you choose. Before, only the main window had it.
+- Alt+L no longer jumps to the conversation; use Ctrl+0 for that.
+- The link list now comes to the front and reads its first link when it opens.
+
 What's new in 1.8
 - Ctrl+L always shows the list of links it found, even when there's only one, and says how many. After you choose,
   it says which site it is opening. When there are no links it says where it looked.

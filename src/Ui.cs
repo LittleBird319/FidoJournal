@@ -274,9 +274,26 @@ namespace Fido
                 d.AddButton("OK", DialogResult.OK);
                 d.AddButton("Cancel", DialogResult.Cancel);
                 list.DoubleClick += (s, e) => d.DialogResult = DialogResult.OK;
-                d.Shown += (s, e) => list.Focus();
+                d.Shown += (s, e) => { ForceForeground(d); list.Focus(); Speech.Say(label.Replace("&", "") + " " + items[0]); };
                 return d.ShowDialog(owner) == DialogResult.OK ? list.SelectedIndex : -1;
             }
+        }
+
+        /// <summary>Shows the list of links (even for one), then opens the chosen one in the browser and says which site.</summary>
+        public static void OpenLinks(IWin32Window owner, List<string> links)
+        {
+            if (links.Count == 0) { Speech.Say("There are no links here. Fido looked in the entry, its quotes, and the conversation under it."); return; }
+            int c = Pick(owner, "Open a link", "&Which link? " + (links.Count == 1 ? "One link was found." : DateText.Count(links.Count, "link", "links") + " were found.") + " Enter opens the one you're on.", links);
+            if (c < 0) return;
+            string address = Links.Address(links[c]);
+            string site = address;
+            try { site = new Uri(address).Host; } catch { }
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true });
+                Speech.Say("Opening the link to " + site + " in your browser.");
+            }
+            catch (Exception ex) { Problem(owner, "The link couldn't be opened: " + ex.Message); }
         }
 
         /// <summary>Asks for a password. Returns null if the user cancels.</summary>
