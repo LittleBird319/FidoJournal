@@ -130,6 +130,9 @@ namespace Fido
             var sb = new StringBuilder();
             sb.AppendLine("Today is " + DateText.Date(now) + ".");
             sb.AppendLine();
+            // A lookup gets a short prompt (what you asked, and what was found): the brain reads a long one slowly, and the answer is in the found text.
+            bool lookingUp = lookups.Any(x => x.Extract != null);
+            if (lookingUp) { known = null; related = new List<Related>(); }
             if (!string.IsNullOrWhiteSpace(known))
             {
                 sb.AppendLine("What you've learned about the user from their whole diary:");
@@ -145,24 +148,24 @@ namespace Fido
                 sb.AppendLine();
                 sb.AppendLine("Earlier entries that may be related (oldest first):");
                 foreach (var r in related.OrderBy(r => r.Entry.When))
-                    sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 700));
+                    sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 500));
             }
             var thread = Thread(entry);
             if (thread.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("The conversation under this entry so far, oldest first:");
-                foreach (var n in thread.Skip(Math.Max(0, thread.Count - 10))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, 1200));
+                foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 6)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, lookingUp ? 500 : 800));
                 if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
             }
             foreach (var l in lookups)
             {
                 sb.AppendLine();
-                if (l.Extract != null) sb.AppendLine("The user asked you to look up: " + l.Question + ". Text from " + (l.Site ?? "Wikipedia") + " (\"" + l.Title + "\"): " + Clip(l.Extract, 1500));
+                if (l.Extract != null) sb.AppendLine("The user asked you to look up: " + l.Question + ". Text from " + (l.Site ?? "Wikipedia") + " (\"" + l.Title + "\"): " + Clip(l.Extract, 1000));
                 else sb.AppendLine("The user asked you to look up: " + l.Question + ". It couldn't be looked up" + (string.IsNullOrEmpty(l.Problem) ? "." : ": " + l.Problem + ". Say so honestly, in plain words, and don't guess the answer."));
             }
             sb.AppendLine();
-            sb.AppendLine("What do you think? Reply as Fido.");
+            sb.AppendLine(lookingUp ? "Answer what they asked from the found text, in two to four sentences. Reply as Fido." : "What do you think? Reply as Fido.");
             return new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("system", Rules), new KeyValuePair<string, string>("user", sb.ToString()) };
         }
 
@@ -170,6 +173,30 @@ namespace Fido
         {
             s = Regex.Replace(s ?? "", @"\s+", " ").Trim();
             return s.Length <= max ? s : s.Substring(0, max).TrimEnd() + "...";
+        }
+
+        /// <summary>
+        /// When every lookup was for a Bible verse, Fido just reads it out in the version the user chose: no brain needed, so it's instant
+        /// and it's exactly the words on the page. If the page couldn't be had, it says why. Null when the brain should answer.
+        /// </summary>
+        public static FidoNote DirectAnswer(List<Lookup> lookups)
+        {
+            if (lookups == null || lookups.Count == 0) return null;
+            if (!lookups.All(l => l.Site != null && l.Site.StartsWith("Bible Gateway") && Brain.BibleRef(l.Question) != null)) return null;
+            var parts = new List<string>(); var note = new FidoNote();
+            foreach (var l in lookups)
+            {
+                string reference = Brain.BibleRef(l.Question);
+                string version = l.Site.Substring(l.Site.IndexOf('(') + 1).TrimEnd(')');
+                if (l.Extract != null)
+                {
+                    parts.Add(reference + " in the " + version + ": " + l.Extract + (l.Extract.Length >= 1500 ? " That's the start of it; the link has the rest." : ""));
+                    if (l.Url != null) note.Sources.Add(l.Site + ", " + reference + ": " + l.Url);
+                }
+                else parts.Add("I couldn't get " + reference + " from Bible Gateway (" + version + ")" + (string.IsNullOrEmpty(l.Problem) ? "." : ": " + l.Problem + "."));
+            }
+            note.Text = string.Join(" ", parts);
+            return note;
         }
 
         /// <summary>Fido's reply tidied: no headings, lists or quote marks around it; sources it used named at the end.</summary>
@@ -239,6 +266,13 @@ namespace Fido
         public static string ThreadText(Entry e)
         {
             return string.Join("\r\n\r\n", Thread(e).Select(n => Heading(n) + ":\r\n" + NoteText(n)));
+        }
+
+        /// <summary>What Fido says aloud: the same, but sources are named without reading out their web addresses.</summary>
+        public static string SpokenText(FidoNote n)
+        {
+            var names = n.Sources.Select(x => { int i = x.IndexOf(": http", StringComparison.OrdinalIgnoreCase); return i > 0 ? x.Substring(0, i) : x; }).ToList();
+            return n.Text + (names.Count > 0 ? " Source: " + string.Join("; ", names) + ". Control L opens the link." : "");
         }
 
         public static string NoteText(FidoNote n)

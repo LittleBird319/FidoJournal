@@ -7,6 +7,14 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.6
+- Bible verses are read out exactly as they appear in your version (the ERV, for you), straight from Bible Gateway,
+  with no waiting for Fido's brain. If the page can't be had, he says why instead of guessing.
+- Looking something up is much quicker: Fido's brain now gets only your question and what was found, not your whole
+  diary, and answers in a few sentences. Ordinary thoughts also use a shorter prompt.
+- When Fido speaks a source, he says its name and "Control L opens the link" instead of reading the web address out.
+- Still slow? In Settings, Fido's thoughts, the "Quicker" brain answers faster than "Smarter".
+
 What's new in 2.5
 - Fixed: Fido could wait forever on a web site that answered very slowly, and never answer you. Every web read now
   has a time limit, the lookups run side by side, and Fido stops waiting for them after a minute.

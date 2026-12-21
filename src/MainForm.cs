@@ -715,8 +715,13 @@ namespace Fido
                     var lookups = jobs.Where(j => j.Status == System.Threading.Tasks.TaskStatus.RanToCompletion).Select(j => j.Result).ToList();
                     if (lookups.Count < jobs.Count) lookups.Add(new Lookup { Question = wonders[0], Problem = "it took too long" });
                     if (lookups.Any(x => x.Extract != null)) lookups = lookups.Where(x => x.Extract != null).ToList();   // leave out searches that found nothing
-                    var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None);
-                    note = Thoughts.Note(reply, lookups);
+                    note = Thoughts.DirectAnswer(lookups);   // a Bible verse is read out as it is: no waiting for the brain
+                    if (note == null)
+                    {
+                        bool lookup = lookups.Any(x => x.Extract != null);
+                        var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None, lookup ? 220 : 320);
+                        note = Thoughts.Note(reply, lookups);
+                    }
                 }
                 catch (Exception ex) { failed = ex; }
                 try
@@ -731,7 +736,7 @@ namespace Fido
                         Save();
                         RefillLater(entry);
                         Sounds.Play(Sound.Words);
-                        string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.NoteText(note);
+                        string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.SpokenText(note);
                         words += " It's in the entry, under Fido's thoughts. Control Shift F replies.";
                         if (!FidoVoice.Say(words)) Speech.Say(words, false);
                     }));

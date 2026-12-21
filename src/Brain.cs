@@ -438,6 +438,8 @@ namespace Fido
             string text = Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(part, "<[^>]+>", " ")), @"\s+", " ").Trim();
             text = Regex.Replace(text, @"\[[a-z]\]", "");
             text = Regex.Replace(text, @"^[^>]*?>\s*", "");      // what's left of the opening tag
+            text = Regex.Replace(text, @"Read full chapter", "", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"[1-3]?\s?[A-Za-z ]+\d+(?::\d+(?:-\d+)?)? in all English translations", "");
             text = Regex.Replace(text, @"\s+", " ").Trim();
             return text.Length > 1500 ? text.Substring(0, 1500) : text;
         }
