@@ -374,10 +374,18 @@ namespace Fido
             var e = Selected;
             if (e == null) return;
             var links = Links.InEntry(e, _journal);
-            if (links.Count == 0) { Speech.Say("This entry has no links."); return; }
-            int c = links.Count == 1 ? 0 : Ui.Pick(this, "Open a link", "&Which link? (" + DateText.Count(links.Count, "link", "links") + ")", links);
+            if (links.Count == 0) { Speech.Say("This entry has no links. Fido looked in the entry, its quotes, and the conversation under it."); return; }
+            // Always show the list, even for one link, so the user hears how many there are and which one will open.
+            int c = Ui.Pick(this, "Open a link", "&Which link? " + (links.Count == 1 ? "One link was found." : DateText.Count(links.Count, "link", "links") + " were found.") + " Enter opens the one you're on.", links);
             if (c < 0) return;
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Links.Address(links[c])) { UseShellExecute = true }); Speech.Say("Opening the link in your browser."); }
+            string address = Links.Address(links[c]);
+            string site = address;
+            try { site = new Uri(address).Host; } catch { }
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true });
+                Speech.Say("Opening the link to " + site + " in your browser.");
+            }
             catch (Exception ex) { Ui.Problem(this, "The link couldn't be opened: " + ex.Message); }
         }
 
@@ -1220,9 +1228,10 @@ namespace Fido
             lines.Add("  Save: Ctrl+S or Ctrl+Enter");
             lines.Add("  Start or stop recording: Ctrl+R (Escape also stops)");
             lines.Add("  Go to a field: Ctrl+1 date, Ctrl+2 time, Ctrl+3 what you're doing, Ctrl+4 how you're feeling,");
-            lines.Add("    Ctrl+5 listening to, Ctrl+6 tags, Ctrl+7 weather, Ctrl+8 the entry itself");
+            lines.Add("    Ctrl+5 listening to, Ctrl+6 tags, Ctrl+7 weather, Ctrl+8 the entry itself,");
+            lines.Add("    Ctrl+0 Fido's thoughts and your replies under the entry");
             lines.Add("  Or Alt with a field's letter: Alt+D date, Alt+I time, Alt+W doing, Alt+F feeling, Alt+U listening to,");
-            lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry");
+            lines.Add("    Alt+T tags, Alt+R weather, Alt+E the entry, Alt+L Fido's thoughts and your replies");
             lines.Add("  Play the recording: Ctrl+P");
             lines.Add("  Check spelling: F7");
             lines.Add("  Insert an emoji: Ctrl+J (type a word, Down Arrow to the list, Enter to insert)");
