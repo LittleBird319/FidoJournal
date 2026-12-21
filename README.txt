@@ -7,6 +7,17 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 3.1
+- Saying thank you to Fido gets a "you're welcome", and no longer brings back his last search. He is also told not to
+  repeat something he has already looked up.
+- Fido can look at pictures. Ctrl+Shift+P says what's in the selected entry's pictures. The Fido menu can look at all
+  your pictures at once. The picture brain is free, runs on your computer, and is downloaded once (about 1.7 GB).
+  It describes what it sees; it does not recognize who people or pets are, and it can get things wrong.
+- To say who is in a picture, describe it: press F2 on it in the attachments window. Search (Ctrl+F) now finds entries
+  by those descriptions and by what Fido saw.
+- Fido's brain is now set to Automatic: the Quicker one for replies, looked-up answers and short entries, the Smarter
+  one for long entries, questions like "what do you think", and reading your journal. You can still pick one in Settings.
+
 What's new in 3.0
 - If the Smarter brain can't start (the computer is short of memory), the Quicker brain answers instead, if it's on
   your computer, and the thought says so. You get an answer, not an error.

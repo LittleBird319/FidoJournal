@@ -31,6 +31,7 @@ namespace Fido
         public bool TelegramChanged, MastodonConnected, EmailConnected;
         readonly Label _emailNow = new Label { AutoSize = false };
         readonly ComboBox _brain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        string ChosenBrain { get { return _brain.SelectedIndex > 0 ? Brain.Models[_brain.SelectedIndex - 1].Id : Brain.Auto; } }
         readonly CheckBox _offer = new CheckBox { Text = "Fido may &offer a thought after I save an entry", AutoSize = true };
         readonly CheckBox _lookUp = new CheckBox { Text = "&Look things up on Wikipedia and my sites when I ask Fido to (only the question is sent)", AutoSize = true };
         readonly ComboBox _voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -147,14 +148,15 @@ namespace Fido
             _updates.Checked = app.CheckUpdatesAtStart;
             _music.Checked = !app.MusicAutoOff;
             _celsius.Checked = app.Celsius;
+            _brain.Items.Add("Automatic: Fido picks Quicker or Smarter for each job.");
             foreach (var m in Brain.Models) _brain.Items.Add(m.Name + ": " + m.Description + (Brain.HasModel(m.Id) ? " Downloaded." : ""));
-            _brain.SelectedIndex = Math.Max(0, Array.FindIndex(Brain.Models, m => m.Id == app.BrainModel));
+            _brain.SelectedIndex = Array.FindIndex(Brain.Models, m => m.Id == app.BrainModel) + 1;   // 0 is Automatic
             _offer.Checked = !app.ThoughtsOfferOff; _lookUp.Checked = !app.LookUpOff;
             _sites.Text = string.Join("\r\n", app.SearchSites);
             _voice.Items.Add("My screen reader");
             foreach (var v in FidoVoice.Voices()) _voice.Items.Add(v);
             _voice.SelectedIndex = Math.Max(0, string.IsNullOrEmpty(app.FidoVoiceName) ? 0 : _voice.Items.IndexOf(app.FidoVoiceName));
-            getBrain.Click += (s, e) => { app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id; if (Brain.Ready(app.BrainModel)) Speech.Say("That brain is already downloaded."); else ThoughtsUi.Ensure(this, app); };
+            getBrain.Click += (s, e) => { app.BrainModel = ChosenBrain; if (Brain.Ready(app.BrainModel)) Speech.Say("That brain is already downloaded."); else ThoughtsUi.Ensure(this, app); };
             notice.Click += (s, e) => ThoughtsUi.ShowNotice(this);
             _mastoNow.Width = _tgNow.Width = RowLayout.TextWidth; _mastoNow.Height = _tgNow.Height = 22;
             _mastoServer.Text = app.MastodonServer ?? "";
@@ -263,7 +265,8 @@ namespace Fido
                 _app.CheckUpdatesAtStart = _updates.Checked;
                 _app.MusicAutoOff = !_music.Checked;
                 _app.Celsius = _celsius.Checked;
-                _app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id;
+                _app.BrainModel = ChosenBrain;
+                _app.AutoBrainSet = true;
                 _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked;
                 _app.SearchSites = Brain.CleanSiteLines(_sites.Text.Replace("\r\n", "\n").Split('\n'));
                 _app.FidoVoiceName = _voice.SelectedIndex <= 0 ? null : (string)_voice.SelectedItem;

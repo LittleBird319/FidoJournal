@@ -49,19 +49,30 @@ namespace Fido
         {
             if (Brain.Ready(app.BrainModel)) return true;
             foreach (var m in Brain.Models) if (Brain.Ready(m.Id)) { app.BrainModel = m.Id; Storage.SaveAppSettings(app); return true; }
-            if (!Brain.HasModel(app.BrainModel))
+            string wanted = app.BrainModel;
+            if (!Brain.HasModel(wanted))
             {
                 int c = Ui.Choose(owner, "Fido's brain",
                     "For Fido to think about your entries, it needs a brain: a small AI that runs right here on your computer, so your journal is never sent anywhere. It's downloaded once: the engine (about 28 MB, from llama.cpp on GitHub) and a model (from Hugging Face). Which model would you like? You can change it later in Settings.",
                     "Smarter (about 4.7 GB, slower)", "Quicker (about 1.9 GB)", "Not now");
                 if (c != 0 && c != 1) return false;
-                app.BrainModel = c == 0 ? "qwen2.5-7b" : "qwen2.5-3b";
-                Storage.SaveAppSettings(app);
+                wanted = c == 0 ? "qwen2.5-7b" : "qwen2.5-3b";
+                if (app.BrainModel != Brain.Auto) { app.BrainModel = wanted; Storage.SaveAppSettings(app); }
             }
             if (!Brain.HasEngine && !Download(owner, "Downloading Fido's brain", "the brain's engine", Brain.DownloadEngine)) return false;
-            if (!Brain.HasModel(app.BrainModel) && !Download(owner, "Downloading Fido's brain", "the brain's model. It's big, so this can take a while", (p, t) => Brain.DownloadModel(app.BrainModel, p, t))) return false;
+            if (!Brain.HasModel(wanted) && !Download(owner, "Downloading Fido's brain", "the brain's model. It's big, so this can take a while", (p, t) => Brain.DownloadModel(wanted, p, t))) return false;
             Speech.Say("Fido's brain is ready.");
             return Brain.Ready(app.BrainModel);
+        }
+
+        /// <summary>Makes sure the picture brain is here, offering to download it. It's free. True when ready.</summary>
+        public static bool EnsureEyes(IWin32Window owner)
+        {
+            if (Brain.Ready(Brain.Eyes.Id)) return true;
+            if (!Ui.YesNo(owner, "To tell you what's in a picture, Fido needs his picture brain. It's free, runs on your own computer, and is downloaded once: about 1.7 GB. Your pictures are never sent anywhere. Download it now?", true)) return false;
+            if (!Brain.HasEngine && !Download(owner, "Downloading Fido's brain", "the brain's engine", Brain.DownloadEngine)) return false;
+            if (!Brain.HasModel(Brain.Eyes.Id) && !Download(owner, "Downloading the picture brain", "the picture brain. It's big, so this can take a while", (p, t) => Brain.DownloadModel(Brain.Eyes.Id, p, t))) return false;
+            return Brain.Ready(Brain.Eyes.Id);
         }
 
         public static void ShowNotice(IWin32Window owner)

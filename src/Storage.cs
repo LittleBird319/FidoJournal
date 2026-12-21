@@ -85,7 +85,9 @@ namespace Fido
         [DataMember(Order = 48)] public string EmailPassword;          // locked to this Windows account
         [DataMember(Order = 49)] public List<string> EmailFrom = new List<string>();
         // Fido's thoughts.
-        [DataMember(Order = 50)] public string BrainModel = "qwen2.5-7b";
+        [DataMember(Order = 50)] public string BrainModel = "auto";
+        /// <summary>Set once Automatic has been chosen for someone updating from before it existed.</summary>
+        [DataMember(Order = 95)] public bool AutoBrainSet = true;
         [DataMember(Order = 51)] public bool ThoughtsOfferOff;
         [DataMember(Order = 52)] public bool LookUpOff;
         [DataMember(Order = 53)] public string FidoVoiceName;
@@ -323,7 +325,7 @@ namespace Fido
                     if (s.SearchSites == null) s.SearchSites = new List<string>();
                     if (s.RecentEmoji == null) s.RecentEmoji = new List<string>();
                     if (s.EmailFrom == null) s.EmailFrom = new List<string>();
-                    if (string.IsNullOrEmpty(s.BrainModel)) s.BrainModel = "qwen2.5-7b";
+                    if (string.IsNullOrEmpty(s.BrainModel) || !s.AutoBrainSet) { s.BrainModel = "auto"; s.AutoBrainSet = true; }
                     if (string.IsNullOrEmpty(s.SpeechModel)) s.SpeechModel = "base.en";
                     if (s.MorningMinutes <= 0) s.MorningMinutes = 480;
                     if (s.NagMinutes <= 0) s.NagMinutes = 5;

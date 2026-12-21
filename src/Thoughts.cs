@@ -108,6 +108,18 @@ namespace Fido
             return list.Where(q => q.Length >= 4).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
         }
 
+        static readonly Regex ThanksRe = new Regex(@"^\s*(?:aw+,?\s+|oh,?\s+|ok(?:ay)?,?\s+)?(?:thank you|thanks|thank ya|thx)\b", RegexOptions.IgnoreCase);
+
+        /// <summary>A reply that is only thanks (and perhaps a bit of news), with nothing asked: answered without the brain.</summary>
+        public static FidoNote Welcome(Entry entry)
+        {
+            var last = Thread(entry).LastOrDefault();
+            if (last == null || !last.FromUser) return null;
+            string t = last.Text ?? "";
+            if (t.Length > 160 || t.Contains("?") || !ThanksRe.IsMatch(t) || Requests(t).Count > 0) return null;
+            return new FidoNote { Text = "You're very welcome! I'm always happy to help." };
+        }
+
         /// <summary>Words to search Wikipedia with: the question without its little words.</summary>
         public static string SearchWords(string question)
         {
@@ -143,6 +155,8 @@ namespace Fido
             if (entry.DoingText().Length > 0) sb.AppendLine("Doing: " + entry.DoingText());
             if (!string.IsNullOrEmpty(entry.Feeling)) sb.AppendLine("Feeling: " + entry.Feeling);
             sb.AppendLine(Clip(entry.Text, 2000));
+            foreach (var a in entry.Attachments.Where(a => !string.IsNullOrWhiteSpace(a.Seen)).Take(3))
+                sb.AppendLine("Attached picture \"" + a.Name + "\": " + Clip(a.Seen, 300));
             if (related.Count > 0)
             {
                 sb.AppendLine();
@@ -156,7 +170,7 @@ namespace Fido
             {
                 sb.AppendLine();
                 sb.AppendLine("The conversation under this entry so far, oldest first:");
-                foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 4)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, lookingUp ? 500 : 600));
+                foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 4)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + (!lookingUp && !n.FromUser && n.Sources.Count > 0 ? "(You looked something up and gave the answer. Don't repeat it.)" : Clip(n.Text, lookingUp ? 500 : 600)));
                 if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
             }
             foreach (var l in lookups)

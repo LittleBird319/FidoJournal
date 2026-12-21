@@ -17,7 +17,7 @@ namespace Fido
         public string Name, Menu; public Keys Keys; public string KeyText; public Action Run;
     }
 
-    public class MainForm : Form
+    public partial class MainForm : Form
     {
         readonly AppSettings _app;
         Journal _journal = new Journal();
@@ -208,6 +208,8 @@ namespace Fido
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);
             Add("Fi&do", "Reply to &Fido (in the conversation under the entry)", Keys.Control | Keys.Shift | Keys.F, "Ctrl+Shift+F", ReplyToFido);
             Add("Fi&do", "&Move this entry into another entry's conversation", Keys.Control | Keys.Shift | Keys.O, "Ctrl+Shift+O", MoveEntry);
+            Add("Fi&do", "What's in this entry's &pictures?", Keys.Control | Keys.Shift | Keys.P, "Ctrl+Shift+P", LookAtEntry);
+            Add("Fi&do", "Look at all my pictures, so they can be &found", Keys.None, "", LookAtAll);
             Add("Fi&do", "&About Fido's opinions", Keys.None, "", () => ThoughtsUi.ShowNotice(this));
             Add("&Go", "&Inbox (voice messages to check)", Keys.Control | Keys.Shift | Keys.I, "Ctrl+Shift+I", OpenInbox);
             Add("&Go", "Open a &link in this entry", Keys.Control | Keys.L, "Ctrl+L", OpenLink);
@@ -367,7 +369,7 @@ namespace Fido
                     Sounds.Play(Sound.Saved);
                     Speech.Say("Entry saved." + (_journal.Inbox.Count > 0 ? " " + DateText.Count(_journal.Inbox.Count, "more is", "more are") + " waiting." : ""));
                     OfferEvents(chosen);
-                    Think(chosen, false);
+                    LookThenThink(chosen);
                 }
                 if (_journal.Inbox.Count == 0) return;
             }
@@ -614,7 +616,7 @@ namespace Fido
                 Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
-                Think(e, false);
+                LookThenThink(e);
             }
         }
 
@@ -632,7 +634,7 @@ namespace Fido
                 Sounds.Play(Sound.Saved);
                 Speech.Say("Entry saved.");
                 OfferEvents(e);
-                Think(e, false);
+                LookThenThink(e);
             }
         }
 
@@ -680,6 +682,8 @@ namespace Fido
             if (!asked && (_app.ThoughtsOfferOff || !Brain.Ready(_app.BrainModel) || (entry.Text ?? "").Length < 60)) return;
             if (_thinking) { if (asked) Speech.Say("Fido is still thinking about another entry."); return; }
             if (asked && !ThoughtsUi.Ensure(this, _app)) return;
+            var welcome = asked ? Thoughts.Welcome(entry) : null;
+            if (welcome != null) { entry.FidoNotes.Add(welcome); Save(); RefillLater(entry); Sounds.Play(Sound.Words); SayThought("Fido says: " + welcome.Text); return; }
             if (!_app.OpinionNoticeShown) { _app.OpinionNoticeShown = true; Storage.SaveAppSettings(_app); ThoughtsUi.ShowNotice(this); }
             if (asked && !promoted && _journal.Learning == null && _journal.Entries.Count(x => !Learn.IsFidos(x)) >= 5) OfferLearning(true);
             var related = Thoughts.Relevant(_journal, entry, 6);
@@ -691,7 +695,8 @@ namespace Fido
             _thinking = true;
             if (_learnCancel != null) try { _learnCancel.Cancel(); } catch { }
             if (asked) Speech.Say("Fido is thinking. This can take a little while.", false);
-            string model = _app.BrainModel;
+            bool replying = lastNote != null && lastNote.FromUser;
+            string model = Brain.Pick(_app.BrainModel, wonders.Count > 0 ? Brain.Job.LookUp : replying ? Brain.Job.Reply : Brain.Job.Thought, askText);
             string known = Learn.Known(_journal);
             var sites = Brain.ParseSites(_app.SearchSites).Take(3).ToList();
             new System.Threading.Thread(() =>
@@ -741,12 +746,14 @@ namespace Fido
                         Sounds.Play(Sound.Words);
                         string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.SpokenText(note);
                         words += " It's in the entry, under Fido's thoughts. Control Shift F replies.";
-                        if (!FidoVoice.Say(words)) Speech.Say(words, false);
+                        SayThought(words);
                     }));
                 }
                 catch { _thinking = false; }
             }) { IsBackground = true }.Start();
         }
+
+        void SayThought(string words) { if (!FidoVoice.Say(words)) Speech.Say(words, false); }
 
         // ---- Fido reads the whole journal and writes what it's learned ----
 
@@ -839,7 +846,7 @@ namespace Fido
             _learnDone = 0; _learnSaid = Learn.PercentRead(_journal) / 25; _learnStarted = DateTime.Now; _learnStop = false;
             _learnCharsRead = 0;
             KeepAwake(true);
-            var journal = _journal; string model = _app.BrainModel;
+            var journal = _journal; string model = Brain.Pick(_app.BrainModel, Brain.Job.Reading, "");
             _learnThread = new System.Threading.Thread(() => LearnLoop(journal, model)) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal };
             _learnThread.Start();
         }
@@ -890,7 +897,7 @@ namespace Fido
                 if (prompt == null) { try { Invoke((Action)(() => { KeepAwake(false); if (StillOpen(journal)) { journal.Learning.Running = false; Save(); } })); } catch { } return; }
                 string reply;
                 _learnCancel = new System.Threading.CancellationTokenSource();
-                try { reply = Brain.Ask(model, prompt, _learnCancel.Token, maxTokens); }
+                try { bool fell; reply = Brain.Ask(model, prompt, _learnCancel.Token, maxTokens, true, out fell); }
                 catch (OperationCanceledException) { continue; }
                 catch (Exception ex)
                 {
@@ -1373,7 +1380,7 @@ namespace Fido
 
         static string Searchable(Journal j, Entry e)
         {
-            return Fingerprint.Normal(e.Text + " " + string.Join(" ", e.FidoNotes.Select(n => n.Text)) + " " + e.Feeling + " " + e.DoingText() + " " + e.Doing + " " + e.Music + " " + string.Join(" ", e.Tags)
+            return Fingerprint.Normal(e.Text + " " + string.Join(" ", e.FidoNotes.Select(n => n.Text)) + " " + string.Join(" ", e.Attachments.Select(a => a.Name + " " + a.Seen)) + " " + e.Feeling + " " + e.DoingText() + " " + e.Doing + " " + e.Music + " " + string.Join(" ", e.Tags)
                 + " " + string.Join(" ", e.QuoteIds.Select(id => j.FindQuote(id)).Where(q => q != null).Select(q => q.Text + " " + q.Author)));
         }
 

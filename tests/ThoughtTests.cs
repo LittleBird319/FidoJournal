@@ -92,6 +92,20 @@ static class ThoughtTests {
     Check(dis.Extract == null, "a 'may refer to' page isn't used");
     var saved = Storage.Decode(Storage.Encode(new Journal{ Entries = new List<Entry>{ new Entry{ Text="x", FidoNotes = new List<FidoNote>{ note } } } }, null), null);
     Check(saved.Entries[0].FidoNotes.Count == 1 && saved.Entries[0].FidoNotes[0].Sources.Count == 1, "Fido's notes saved with the entry");
+    // 3.1: thanks, Automatic brain, pictures.
+    var th = new Entry{ Text="x", FidoNotes = new List<FidoNote>{ new FidoNote{ Text="Old answer.", Sources = new List<string>{ "Wikipedia, X: https://x" } }, new FidoNote{ FromUser=true, Text="Thank you, Fido. We fixed your searches." } } };
+    Check(Thoughts.Welcome(th) != null && Thoughts.Requests(th.FidoNotes[1].Text).Count == 0, "thanks gets a you're welcome");
+    var thp = Thoughts.Prompt(th, new List<Related>(), new List<Lookup>(), DateTime.Now)[1].Value;
+    Check(!thp.Contains("Old answer.") && thp.Contains("Don't repeat it"), "an old looked-up answer isn't shown to be repeated");
+    th.FidoNotes[1].Text = "Thanks! Can you look up how tall Everest is?"; Check(Thoughts.Welcome(th) == null, "thanks with a request is answered");
+    th.FidoNotes[1].Text = "Thanks, but why?"; Check(Thoughts.Welcome(th) == null, "thanks with a question is answered");
+    Func<string,bool> all = id => true, onlyQuick = id => id == "qwen2.5-3b";
+    Check(Brain.Pick("auto", Brain.Job.Reply, "That was fun.", all) == "qwen2.5-3b" && Brain.Pick("auto", Brain.Job.Thought, "Short.", all) == "qwen2.5-3b", "automatic: quick for small jobs");
+    Check(Brain.Pick("auto", Brain.Job.Reading, "", all) == "qwen2.5-7b" && Brain.Pick("auto", Brain.Job.Reply, "What do you think I should do?", all) == "qwen2.5-7b" && Brain.Pick("auto", Brain.Job.Thought, new string('a', 700), all) == "qwen2.5-7b", "automatic: smart for big jobs");
+    Check(Brain.Pick("auto", Brain.Job.Reading, "", onlyQuick) == "qwen2.5-3b" && Brain.Pick("qwen2.5-7b", Brain.Job.Reply, "", all) == "qwen2.5-7b", "automatic never picks a missing brain, and a choice is kept");
+    var lj = Brain.LookJson(new byte[]{ 1, 2, 3 }, "a \"good\" dog\\nap\n");
+    Check(lj.Contains("data:image/jpeg;base64,AQID") && lj.Contains("a \\\"good\\\" dog\\\\nap\\u000a"), "picture request is escaped: " + lj);
+    System.IO.File.WriteAllText("build/look.json", lj);
     return fails;
   }
 }

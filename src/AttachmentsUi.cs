@@ -107,7 +107,8 @@ namespace Fido
             {
                 string size = "";
                 try { var p = it.IsPending ? it.PendingPath : Path.Combine(Media.Folder(_journalFile), it.Saved.File); size = ", " + SizeText(new FileInfo(p).Length); } catch { }
-                _list.Items.Add(it.Name + ". " + Attachments.Kind(it.Extension) + size + (it.IsPending ? ", added now" : ""));
+                _list.Items.Add(it.Name + ". " + Attachments.Kind(it.Extension) + size + (it.IsPending ? ", added now" : "") + (it.Saved != null && !string.IsNullOrEmpty(it.Saved.Seen) ? ". Fido sees: " + it.Saved.Seen : ""));
+                _list.HorizontalScrollbar = true;
             }
             if (_items.Count == 0) _list.Items.Add("No attachments");
             _list.EndUpdate();

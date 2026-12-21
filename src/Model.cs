@@ -77,6 +77,8 @@ namespace Fido
         [DataMember(Order = 4)] public DateTime Added = DateTime.Now;
         /// <summary>Locked with the journal's password.</summary>
         [DataMember(Order = 5)] public bool Locked;
+        /// <summary>For a picture: what Fido's picture brain saw in it, so it can be searched.</summary>
+        [DataMember(Order = 6)] public string Seen = "";
     }
 
     [DataContract]

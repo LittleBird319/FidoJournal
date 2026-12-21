@@ -21,6 +21,7 @@ namespace Fido
     public class BrainModel
     {
         public string Id, Name, Description, File, Url; public long Size;
+        public string EyesFile, EyesUrl;   // the picture brain has a second file, the part that sees
     }
 
     [DataContract] class ChatMessage { [DataMember(Name = "role", Order = 1)] public string Role; [DataMember(Name = "content", Order = 2)] public string Content; }
@@ -55,7 +56,36 @@ namespace Fido
                 Url = "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf", Size = 4680000000 },
         };
 
-        public static BrainModel Model(string id) { return Models.FirstOrDefault(m => m.Id == id) ?? Models[1]; }
+        /// <summary>The brain that looks at pictures (Qwen2-VL 2B, free, Apache license). Not one of the thinking brains.</summary>
+        public static readonly BrainModel Eyes = new BrainModel { Id = "eyes", Name = "Picture", Description = "Looks at pictures. About 1.7 GB.", File = "Qwen2-VL-2B-Instruct-Q4_K_M.gguf",
+            Url = "https://huggingface.co/ggml-org/Qwen2-VL-2B-Instruct-GGUF/resolve/main/Qwen2-VL-2B-Instruct-Q4_K_M.gguf", Size = 986046944,
+            EyesFile = "mmproj-Qwen2-VL-2B-Instruct-Q8_0.gguf", EyesUrl = "https://huggingface.co/ggml-org/Qwen2-VL-2B-Instruct-GGUF/resolve/main/mmproj-Qwen2-VL-2B-Instruct-Q8_0.gguf" };
+
+        /// <summary>The setting that lets Fido choose between Quicker and Smarter for each job.</summary>
+        public const string Auto = "auto";
+
+        public static BrainModel Model(string id) { return id == Eyes.Id ? Eyes : Models.FirstOrDefault(m => m.Id == id) ?? Models[1]; }
+
+        public enum Job { Reply, LookUp, Thought, Reading }
+
+        /// <summary>
+        /// Which thinking brain does a job. With Automatic: Quicker for replies and looked-up answers, and for thoughts on short
+        /// entries; Smarter for long entries, for being asked what to do, and for reading the journal. A brain that isn't
+        /// downloaded is never picked while the other one is.
+        /// </summary>
+        public static string Pick(string setting, Job job, string words, Func<string, bool> has)
+        {
+            string quick = Models[0].Id, smart = Models[1].Id;
+            if (setting != Auto) return Model(setting).Id;
+            string w = words ?? "";
+            bool big = job == Job.Reading
+                || Regex.IsMatch(w, @"what do you think|should i|your opinion|help me (decide|figure)|why do i|have i ever|what have i", RegexOptions.IgnoreCase)
+                || (job == Job.Thought && w.Length > 600);
+            string first = big ? smart : quick, second = big ? quick : smart;
+            return has(first) || !has(second) ? first : second;
+        }
+
+        public static string Pick(string setting, Job job, string words) { return Pick(setting, job, words, HasModel); }
 
         public static string Folder { get { var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fido", "Brain"); Directory.CreateDirectory(f); return f; } }
         public static string EngineFolder { get { return Path.Combine(Folder, "engine-" + EngineVersion); } }
@@ -64,9 +94,17 @@ namespace Fido
 
         public static bool HasEngine { get { return File.Exists(Server) && File.Exists(Path.Combine(EngineFolder, "llama-server-impl.dll")); } }
 
+        public static string EyesPath { get { return Path.Combine(Folder, Eyes.EyesFile); } }
+
         public static bool HasModel(string id)
         {
-            string p = ModelPath(id);
+            if (id == Auto) return Models.Any(m => HasModel(m.Id));
+            if (id == Eyes.Id && !IsModelFile(EyesPath)) return false;
+            return IsModelFile(ModelPath(id));
+        }
+
+        static bool IsModelFile(string p)
+        {
             if (!File.Exists(p) || new FileInfo(p).Length < 100000000) return false;
             var head = new byte[4];
             using (var f = File.OpenRead(p)) f.Read(head, 0, 4);
@@ -130,7 +168,9 @@ namespace Fido
         public static void DownloadModel(string id, Action<int> progress, CancellationToken cancel)
         {
             var m = Model(id);
-            Download(m.Url, ModelPath(id), m.Size, progress, cancel);
+            if (m.EyesUrl != null && !IsModelFile(EyesPath)) Download(m.EyesUrl, EyesPath, 709883360, p => { if (progress != null) progress(p * 40 / 100); }, cancel);
+            if (m.EyesUrl != null) { var whole = progress; if (whole != null) progress = p => whole(40 + p * 60 / 100); }
+            if (!IsModelFile(ModelPath(id))) Download(m.Url, ModelPath(id), m.Size, progress, cancel);
             if (!HasModel(id)) { try { File.Delete(ModelPath(id)); } catch { } throw new InvalidDataException("The downloaded model wasn't right. Try again later."); }
         }
 
@@ -163,7 +203,7 @@ namespace Fido
             var errTail = new Queue<string>();
             _port = FreePort();
             int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
-            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads)
+            var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads + (id == Eyes.Id ? " --mmproj \"" + EyesPath + "\"" : ""))
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = EngineFolder, RedirectStandardOutput = true, RedirectStandardError = true };
             _server = new Process { StartInfo = psi };
             _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) lock (errTail) { errTail.Enqueue(e.Data); while (errTail.Count > 40) errTail.Dequeue(); } };
@@ -214,13 +254,48 @@ namespace Fido
             lock (Gate)
             {
                 try { EnsureRunning(id, cancel); }
-                catch (InvalidOperationException) when (fallBack && id != Models[0].Id && HasModel(Models[0].Id) && !cancel.IsCancellationRequested)
+                catch (InvalidOperationException) when (fallBack && id == Models[1].Id && HasModel(Models[0].Id) && !cancel.IsCancellationRequested)
                 {
                     id = Models[0].Id; fellBack = true;
                     EnsureRunning(id, cancel);
                 }
+                return Post(RequestJson(messages, maxTokens), cancel);
+            }
+        }
+
+        public const string LookRules = "Describe this picture for someone who is blind, in two or three plain sentences: who or what is in it, what they are doing, the colors and the place. If there is writing in it, say what it says. Don't guess anyone's name, and don't say anything you can't see.";
+
+        /// <summary>What the picture brain sees in a JPEG picture. name is what the user calls it, which may say who is in it.</summary>
+        public static string Look(byte[] jpeg, string name, CancellationToken cancel)
+        {
+            lock (Gate)
+            {
+                EnsureRunning(Eyes.Id, cancel);
+                return Post(LookJson(jpeg, name), cancel).Trim();
+            }
+        }
+
+        public static string LookJson(byte[] jpeg, string name)
+        {
+            string ask = LookRules + (string.IsNullOrWhiteSpace(name) ? "" : " The user calls this picture: " + name + ".");
+            return "{\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64," + Convert.ToBase64String(jpeg)
+                + "\"}},{\"type\":\"text\",\"text\":" + Quote(ask) + "}]}],\"temperature\":0.2,\"max_tokens\":160,\"stream\":false}";
+        }
+
+        static string Quote(string s)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (char c in s ?? "")
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            return sb.Append('"').ToString();
+        }
+
+        static string Post(string requestJson, CancellationToken cancel)
+        {
                 _lastUsed = DateTime.Now;
-                var body = Encoding.UTF8.GetBytes(RequestJson(messages, maxTokens));
+                var body = Encoding.UTF8.GetBytes(requestJson);
                 var http = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/v1/chat/completions");
                 http.Method = "POST"; http.ContentType = "application/json"; http.Timeout = 10 * 60 * 1000; http.ReadWriteTimeout = 10 * 60 * 1000;
                 using (cancel.Register(() => { try { http.Abort(); } catch { } }))
@@ -235,7 +310,6 @@ namespace Fido
                 _lastUsed = DateTime.Now;
                 return ReplyFrom(json);
                 }
-            }
         }
 
         public static string RequestJson(List<KeyValuePair<string, string>> messages, int maxTokens = 320)
