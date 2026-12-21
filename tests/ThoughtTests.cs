@@ -40,6 +40,9 @@ static class ThoughtTests {
     var erv = Brain.ParseSite("https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/");
     Check(erv != null && erv.IsBible && erv.Version == "ERV" && erv.Host == "biblegateway.com" && erv.Name == "Bible Gateway (ERV)", "ERV page understood");
     Check(!Brain.ParseSite("allrecipes.com").IsBible && Brain.ParseSite("nonsense") == null, "plain sites aren't Bibles");
+    var bareBg = Brain.ParseSite("biblegateway.com");
+    Check(bareBg != null && bareBg.IsBible && bareBg.Version == "ERV" && Brain.Wants("Fido, look up Luke 1:35", bareBg), "plain biblegateway.com reads the ERV, never a web search that lands on another version");
+    Check(Brain.ParseSite("https://www.biblegateway.com/versions/New-International-Version-NIV-Bible/").Version == "NIV" && Brain.CleanSiteLines(new[]{ "biblegateway.com", "https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/" }).Count == 1, "an explicit version is kept, and a bare line doesn't double an ERV line");
     Check(Brain.CleanSiteLines(new[]{ "https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/", "junk", "allrecipes.com", "allrecipes.com/x" }).Count == 2, "settings lines cleaned");
     Check(Brain.BibleRef("what does John 3:16 say") == "John 3:16" && Brain.BibleRef("read Psalm 23") == "Psalm 23" && Brain.BibleRef("1 Corinthians 13:4-7 please") == "1 Corinthians 13:4-7" && Brain.BibleRef("John chapter 3 verse 16") == "John 3:16" && Brain.BibleRef("why do cats purr") == null && Brain.BibleRef("I walked 3 miles") == null, "Bible references found");
     Check(!Brain.Wants("I saw John 3 times", erv) && !Brain.Wants("John 3", erv) && Brain.Wants("John 3 on Bible Gateway", erv), "a bare chapter number is not a Bible ask unless the site is named");

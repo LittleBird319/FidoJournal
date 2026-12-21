@@ -366,6 +366,7 @@ namespace Fido
                 var m = Regex.Match(line ?? "", @"/versions/[^/]*?-([A-Za-z0-9]+)-Bible", RegexOptions.IgnoreCase);
                 if (!m.Success) m = Regex.Match(line ?? "", @"[?&]version=([A-Za-z0-9]+)", RegexOptions.IgnoreCase);
                 if (m.Success) r.Version = m.Groups[1].Value.ToUpperInvariant();
+                else r.Version = "ERV";   // plain "biblegateway.com" with no version page: read the Easy-to-Read Version, never a web search that might land on another one
             }
             return r;
         }

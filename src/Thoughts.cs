@@ -142,20 +142,21 @@ namespace Fido
             sb.AppendLine("The entry, written " + DateText.DateAndTime(entry.When) + ":");
             if (entry.DoingText().Length > 0) sb.AppendLine("Doing: " + entry.DoingText());
             if (!string.IsNullOrEmpty(entry.Feeling)) sb.AppendLine("Feeling: " + entry.Feeling);
-            sb.AppendLine(Clip(entry.Text, 3000));
+            sb.AppendLine(Clip(entry.Text, 2000));
             if (related.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("Earlier entries that may be related (oldest first):");
-                foreach (var r in related.OrderBy(r => r.Entry.When))
-                    sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 500));
+                // The three best matches, shortened: the brain reads every word before it starts to answer, and that is where the waiting is.
+                foreach (var r in related.Take(3).OrderBy(r => r.Entry.When))
+                    sb.AppendLine("- " + DateText.Date(r.Entry.When) + (string.IsNullOrEmpty(r.Entry.Feeling) ? "" : " (feeling " + r.Entry.Feeling.ToLowerInvariant() + ")") + ": " + Clip(r.Entry.Text, 350));
             }
             var thread = Thread(entry);
             if (thread.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("The conversation under this entry so far, oldest first:");
-                foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 6)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, lookingUp ? 500 : 800));
+                foreach (var n in thread.Skip(Math.Max(0, thread.Count - (lookingUp ? 2 : 4)))) sb.AppendLine((n.FromUser ? "The user" : "You (Fido)") + ", " + DateText.DateAndTime(n.When) + ": " + Clip(n.Text, lookingUp ? 500 : 600));
                 if (thread[thread.Count - 1].FromUser) { sb.AppendLine(); sb.AppendLine("The user just replied to you. Answer what they said."); }
             }
             foreach (var l in lookups)

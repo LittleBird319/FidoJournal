@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.7
+- Fixed the Easy-to-Read Version not being used. If Settings listed plain biblegateway.com, with no version page,
+  Fido did an ordinary web search and could land on another version (the NIV). Plain biblegateway.com now means the
+  ERV, and a verse is read straight from Bible Gateway.
+- The Smarter brain waits less before answering: it is given a shorter prompt (fewer and shorter earlier entries,
+  a shorter summary of what Fido has learned, and fewer recent messages). Less to read means a quicker start.
+
 What's new in 2.6
 - Bible verses are read out exactly as they appear in your version (the ERV, for you), straight from Bible Gateway,
   with no waiting for Fido's brain. If the page can't be had, he says why instead of guessing.

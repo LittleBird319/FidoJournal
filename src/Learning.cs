@@ -252,12 +252,12 @@ namespace Fido
         public static string Known(Journal j)
         {
             var sb = new StringBuilder();
-            if (j.Learning != null && !string.IsNullOrWhiteSpace(j.Learning.Summary)) sb.AppendLine(Clip(j.Learning.Summary, 2500));
-            var answers = Answers(j, 2000);
+            if (j.Learning != null && !string.IsNullOrWhiteSpace(j.Learning.Summary)) sb.AppendLine(Clip(j.Learning.Summary, 1500));
+            var answers = Answers(j, 1200);
             if (answers.Count > 0)
             {
                 sb.AppendLine("What the user told you directly (trust this most):");
-                foreach (var a in answers) sb.AppendLine("- " + DateText.Date(a.When) + ": " + Clip(a.Text, 700));
+                foreach (var a in answers) sb.AppendLine("- " + DateText.Date(a.When) + ": " + Clip(a.Text, 400));
             }
             return sb.ToString().Trim();
         }
