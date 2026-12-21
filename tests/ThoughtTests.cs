@@ -36,6 +36,17 @@ static class ThoughtTests {
     Check(Brain.FirstResultLink(bing, "allrecipes.com") == "https://www.allrecipes.com/recipe/2/rolls/" && Brain.FirstResultLink(bing, "other.org") == null && Brain.FirstResultLink("", "a.com") == null, "Bing result read, other sites skipped");
     string pt; var ptext = Brain.PageText("<html><head><title>Bread &amp; Rolls</title><script>var x=1;</script></head><body><nav><p>Menu menu menu menu menu menu menu menu menu menu</p></nav><p>Mix the flour and water, then let it rest for an hour before baking.</p><p>Short.</p></body></html>", out pt);
     Check(pt == "Bread & Rolls" && ptext == "Mix the flour and water, then let it rest for an hour before baking.", "page words read: " + ptext);
+    // Bible Gateway version page
+    var erv = Brain.ParseSite("https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/");
+    Check(erv != null && erv.IsBible && erv.Version == "ERV" && erv.Host == "biblegateway.com" && erv.Name == "Bible Gateway (ERV)", "ERV page understood");
+    Check(!Brain.ParseSite("allrecipes.com").IsBible && Brain.ParseSite("nonsense") == null, "plain sites aren't Bibles");
+    Check(Brain.CleanSiteLines(new[]{ "https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/", "junk", "allrecipes.com", "allrecipes.com/x" }).Count == 2, "settings lines cleaned");
+    Check(Brain.BibleRef("what does John 3:16 say") == "John 3:16" && Brain.BibleRef("read Psalm 23") == "Psalm 23" && Brain.BibleRef("1 Corinthians 13:4-7 please") == "1 Corinthians 13:4-7" && Brain.BibleRef("John chapter 3 verse 16") == "John 3:16" && Brain.BibleRef("why do cats purr") == null && Brain.BibleRef("I walked 3 miles") == null, "Bible references found");
+    Check(Brain.Wants("John 3:16", erv) && Brain.Wants("love on Bible Gateway", erv) && !Brain.Wants("why do cats purr", erv), "when the Bible site is wanted");
+    var bg = "<html><head><title>John 3:16 ERV - Bible Gateway</title></head><body><div class=\"passage-text\"><div class=\"passage-content\"><p><span class=\"text\"><sup class=\"versenum\">16 </sup>God loved the world so much that he gave his only Son.<sup class=\"footnote\">[a]</sup></span></p></div></div><div class=\"passage-resources\">Related</div></body></html>";
+    Check(Brain.BibleText(bg).Contains("God loved the world so much") && !Brain.BibleText(bg).Contains("Related") && !Brain.BibleText(bg).Contains("[a]"), "passage words read: " + Brain.BibleText(bg));
+    var bs = "<div class=\"bible-item-text col1\">For God so loved the world.</div><div class=\"bible-item-text col1\">Love is patient.</div>";
+    Check(Brain.BibleText(bs) == "For God so loved the world. Love is patient.", "search results read: " + Brain.BibleText(bs));
     var sl = new List<Lookup>{ new Lookup{ Question="bread", Site="allrecipes.com", Title="Bread", Extract="Mix flour and water.", Url="https://www.allrecipes.com/recipe/1/bread/" } };
     Check(Thoughts.Prompt(now, rel, sl, now.When)[1].Value.Contains("allrecipes.com") && Thoughts.Note("Mix it.", sl).Sources[0] == "allrecipes.com, Bread: https://www.allrecipes.com/recipe/1/bread/", "the site is named as the source");
     var lookups = new List<Lookup>{ new Lookup{ Question="caffeine affects sleep", Title="Caffeine", Extract="Caffeine is a stimulant. It can disrupt sleep.", Url="https://en.wikipedia.org/wiki/Caffeine" } };

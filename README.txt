@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.3
+- Bible Gateway works. Paste a version page into "Sites Fido can search", like
+  https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/ and Fido reads verses in that version.
+  Ask "Fido, look up John 3:16" or "Fido, what does the Bible say about patience" and he fetches the passage
+  (or the first few matches) and names it as the source with its link.
+- Saying "on Bible Gateway" (two words) now counts as naming a site.
+
 What's new in 2.2
 - You can add up to three web sites for Fido to search (Settings, Fido's thoughts, "Sites Fido can search"), one per
   line, like allrecipes.com. When you ask Fido to look something up, he checks Wikipedia and your sites, and names

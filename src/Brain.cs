@@ -339,6 +339,131 @@ namespace Fido
             return l;
         }
 
+        // ---- Bible Gateway: a version page the user added, like .../versions/Easy-to-Read-Version-ERV-Bible/ ----
+
+        /// <summary>One site the user added. Version is set for a Bible Gateway version page (ERV, NIV...).</summary>
+        public class SiteRule
+        {
+            public string Host, Version;
+            public bool IsBible { get { return Version != null; } }
+            public string Name { get { return IsBible ? "Bible Gateway (" + Version + ")" : Host; } }
+        }
+
+        public static SiteRule ParseSite(string line)
+        {
+            string host = NormalizeSite(line);
+            if (host.Length == 0) return null;
+            var r = new SiteRule { Host = host };
+            if (host == "biblegateway.com")
+            {
+                var m = Regex.Match(line ?? "", @"/versions/[^/]*?-([A-Za-z0-9]+)-Bible", RegexOptions.IgnoreCase);
+                if (!m.Success) m = Regex.Match(line ?? "", @"[?&]version=([A-Za-z0-9]+)", RegexOptions.IgnoreCase);
+                if (m.Success) r.Version = m.Groups[1].Value.ToUpperInvariant();
+            }
+            return r;
+        }
+
+        public static List<SiteRule> ParseSites(IEnumerable<string> lines)
+        {
+            var list = new List<SiteRule>();
+            foreach (var l in lines ?? new string[0])
+            {
+                var r = ParseSite(l);
+                if (r != null && !list.Any(x => x.Host == r.Host && x.Version == r.Version)) list.Add(r);
+            }
+            return list;
+        }
+
+        /// <summary>The lines to keep in Settings: real sites only, no repeats, at most three, as the user typed them.</summary>
+        public static List<string> CleanSiteLines(IEnumerable<string> lines)
+        {
+            var keep = new List<string>(); var seen = new List<SiteRule>();
+            foreach (var l in lines ?? new string[0])
+            {
+                var r = ParseSite(l);
+                if (r == null || seen.Any(x => x.Host == r.Host && x.Version == r.Version)) continue;
+                seen.Add(r); keep.Add(l.Trim());
+            }
+            return keep.Take(3).ToList();
+        }
+
+        const string Books = @"(?:[1-3]|I{1,3}|First|Second|Third)\s*(?:Samuel|Kings|Chronicles|Corinthians|Thessalonians|Timothy|Peter|John)|Song of (?:Solomon|Songs)|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|Ezra|Nehemiah|Esther|Job|Psalms?|Proverbs|Ecclesiastes|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|Galatians|Ephesians|Philippians|Colossians|Titus|Philemon|Hebrews|James|Jude|Revelation";
+        static readonly Regex RefRe = new Regex(@"\b(?<book>" + Books + @")\s+(?<ch>\d{1,3})(?:\s*:\s*(?<v>\d{1,3})(?:\s*[-\u2013]\s*(?<v2>\d{1,3}))?)?\b", RegexOptions.IgnoreCase);
+
+        /// <summary>A Bible reference in the question ("John 3:16", "Psalm 23", "John chapter 3 verse 16"), or null.</summary>
+        public static string BibleRef(string question)
+        {
+            string q = Regex.Replace(question ?? "", @"chapter\s+(\d+)\s*,?\s*verses?\s+(\d+)", "$1:$2", RegexOptions.IgnoreCase);
+            q = Regex.Replace(q, @"chapter\s+(\d+)", "$1", RegexOptions.IgnoreCase);
+            var m = RefRe.Match(q);
+            if (!m.Success) return null;
+            string r = Regex.Replace(m.Groups["book"].Value, @"\s+", " ") + " " + m.Groups["ch"].Value;
+            if (m.Groups["v"].Success) { r += ":" + m.Groups["v"].Value; if (m.Groups["v2"].Success) r += "-" + m.Groups["v2"].Value; }
+            return r;
+        }
+
+        /// <summary>The words of a Bible Gateway page: a passage, or the first few search results.</summary>
+        public static string BibleText(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return "";
+            string h = Regex.Replace(html, @"<(script|style)\b.*?</\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            h = Regex.Replace(h, @"<sup\b[^>]*>.*?</sup>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);   // footnote and cross-reference marks
+            string part = null;
+            int i = h.IndexOf("passage-text", StringComparison.OrdinalIgnoreCase);
+            if (i >= 0)
+            {
+                part = h.Substring(i);
+                int end = part.IndexOf("passage-resources", StringComparison.OrdinalIgnoreCase);
+                if (end < 0) end = part.IndexOf("footnotes", StringComparison.OrdinalIgnoreCase);
+                if (end > 0) part = part.Substring(0, end);
+            }
+            else
+            {
+                var items = Regex.Matches(h, "bible-item-text[^>]*>(.*?)</div>", RegexOptions.Singleline | RegexOptions.IgnoreCase).Cast<Match>().Take(3).Select(m => m.Groups[1].Value);
+                part = string.Join(" ", items);
+            }
+            if (string.IsNullOrEmpty(part)) return "";
+            string text = Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(part, "<[^>]+>", " ")), @"\s+", " ").Trim();
+            text = Regex.Replace(text, @"\[[a-z]\]", "");
+            text = Regex.Replace(text, @"^[^>]*?>\s*", "");      // what's left of the opening tag
+            text = Regex.Replace(text, @"\s+", " ").Trim();
+            return text.Length > 1500 ? text.Substring(0, 1500) : text;
+        }
+
+        public static Lookup LookUpBible(string question, SiteRule rule)
+        {
+            var l = new Lookup { Question = question, Site = rule.Name };
+            try
+            {
+                string reference = BibleRef(question), url;
+                if (reference != null)
+                    url = "https://www.biblegateway.com/passage/?search=" + Uri.EscapeDataString(reference) + "&version=" + rule.Version;
+                else
+                {
+                    string words = Thoughts.SearchWords(question);
+                    words = Regex.Replace(words, @"\b(bible|gateway|biblegateway|" + Regex.Escape(rule.Version.ToLowerInvariant()) + @"|version|verse|verses|scripture|passage|say|says|said)\b", " ", RegexOptions.IgnoreCase);
+                    words = Regex.Replace(words, @"\s+", " ").Trim();
+                    if (words.Length == 0) return l;
+                    url = "https://www.biblegateway.com/quicksearch/?quicksearch=" + Uri.EscapeDataString(words) + "&version=" + rule.Version + "&searchtype=all";
+                }
+                string html = Net.Get(url, null, 15000);
+                string text = BibleText(html), title;
+                if (text.Length < 20) text = PageText(html, out title);
+                if (text.Length < 20) return l;
+                PageText(html, out title);
+                l.Title = string.IsNullOrWhiteSpace(title) ? (reference ?? "Bible Gateway") : title; l.Extract = text; l.Url = url;
+            }
+            catch { }
+            return l;
+        }
+
+        /// <summary>True when the question is for this site: it names it ("on allrecipes", "on Bible Gateway"), or it holds a verse and the site is a Bible.</summary>
+        public static bool Wants(string question, SiteRule rule)
+        {
+            if (NamesSite(question, rule.Host) || (question ?? "").ToLowerInvariant().Replace(" ", "").Contains(SiteWord(rule.Host))) return true;
+            return rule.IsBible && BibleRef(question) != null;
+        }
+
         public static string FirstTitle(string searchJson)
         {
             var s = Storage.FromJson<WikiSearch>(searchJson);

@@ -120,7 +120,7 @@ namespace Fido
             th.AddRow("", getBrain); getBrain.AccessibleName = "Download the brain now";
             th.AddWide(_offer);
             th.AddWide(_lookUp);
-            th.AddRow("Sites Fido can &search when you ask, one per line, like allrecipes.com (up to three):", _sites);
+            th.AddRow("Sites Fido can &search when you ask, one per line, like allrecipes.com or a Bible Gateway version page (up to three):", _sites);
             _sites.AccessibleName = "Sites Fido can search";
             th.AddRow("Fido speaks &through:", _voice);
             var notice = new Button { Text = "&About Fido's opinions" };
@@ -265,7 +265,7 @@ namespace Fido
                 _app.Celsius = _celsius.Checked;
                 _app.BrainModel = Brain.Models[Math.Max(0, _brain.SelectedIndex)].Id;
                 _app.ThoughtsOfferOff = !_offer.Checked; _app.LookUpOff = !_lookUp.Checked;
-                _app.SearchSites = Brain.NormalizeSites(_sites.Text.Replace("\r\n", "\n").Split('\n')).Take(3).ToList();
+                _app.SearchSites = Brain.CleanSiteLines(_sites.Text.Replace("\r\n", "\n").Split('\n'));
                 _app.FidoVoiceName = _voice.SelectedIndex <= 0 ? null : (string)_voice.SelectedItem;
                 FidoVoice.VoiceName = _app.FidoVoiceName;
                 _app.MastodonBookmarksOff = !_mastoBookmarks.Checked; _app.MastodonFavoritesOff = !_mastoFavorites.Checked;
