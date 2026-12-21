@@ -7,6 +7,13 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.4
+- Fido now asks for web pages the way a browser does, because sites like Bible Gateway turn away unknown programs.
+  If a lookup still fails, Fido tells you why (for example, that the site answered with an error).
+- While you're on the list of entries, a thought or a new entry from Fido waits instead of changing the list, so
+  JAWS doesn't read the entry out over Fido's voice. It comes in when you leave the list, press a key in it, or
+  switch to another window.
+
 What's new in 2.3
 - Bible Gateway works. Paste a version page into "Sites Fido can search", like
   https://www.biblegateway.com/versions/Easy-to-Read-Version-ERV-Bible/ and Fido reads verses in that version.

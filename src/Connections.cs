@@ -53,6 +53,29 @@ namespace Fido
 
         public static string Get(string url, string bearer = null, int timeoutMs = 30000) { string l; return Get(url, bearer, out l, timeoutMs); }
 
+        /// <summary>A web page the way a browser asks for it (many sites turn away unknown programs). Throws a plain-words reason on failure.</summary>
+        public static string GetPage(string url, int timeoutMs = 20000)
+        {
+            try
+            {
+                var r = (HttpWebRequest)WebRequest.Create(url);
+                r.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0";
+                r.Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+                r.Headers[HttpRequestHeader.AcceptLanguage] = "en-US,en;q=0.9";
+                r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                r.Timeout = timeoutMs; r.ReadWriteTimeout = timeoutMs;
+                using (var resp = (HttpWebResponse)r.GetResponse())
+                using (var st = resp.GetResponseStream())
+                using (var rd = new StreamReader(st, Encoding.UTF8))
+                    return rd.ReadToEnd();
+            }
+            catch (WebException ex)
+            {
+                var hr = ex.Response as HttpWebResponse;
+                throw new Exception(hr != null ? "the site answered with error " + (int)hr.StatusCode : "the site couldn't be reached (" + ex.Status + ")");
+            }
+        }
+
         public static string Post(string url, IDictionary<string, string> form, string bearer = null)
         {
             var r = (HttpWebRequest)WebRequest.Create(url);

@@ -23,7 +23,7 @@ namespace Fido
 
     public class Related { public Entry Entry; public double Score; }
 
-    public class Lookup { public string Question, Title, Extract, Url, Site; }   // Site: null means Wikipedia
+    public class Lookup { public string Question, Title, Extract, Url, Site, Problem; }   // Site: null means Wikipedia
 
     public static class Thoughts
     {
@@ -159,7 +159,7 @@ namespace Fido
             {
                 sb.AppendLine();
                 if (l.Extract != null) sb.AppendLine("The user asked you to look up: " + l.Question + ". Text from " + (l.Site ?? "Wikipedia") + " (\"" + l.Title + "\"): " + Clip(l.Extract, 1500));
-                else sb.AppendLine("The user asked you to look up: " + l.Question + ". It couldn't be looked up.");
+                else sb.AppendLine("The user asked you to look up: " + l.Question + ". It couldn't be looked up" + (string.IsNullOrEmpty(l.Problem) ? "." : ": " + l.Problem + ". Say so honestly, in plain words, and don't guess the answer."));
             }
             sb.AppendLine();
             sb.AppendLine("What do you think? Reply as Fido.");

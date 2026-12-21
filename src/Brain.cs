@@ -327,15 +327,16 @@ namespace Fido
                 if (words.Length == 0) return l;
                 string q = Uri.EscapeDataString("site:" + site + " " + words);
                 string link = null;
-                try { link = FirstResultLink(Net.Get("https://html.duckduckgo.com/html/?q=" + q, null, 15000), site); } catch { }
-                if (link == null) try { link = FirstResultLink(Net.Get("https://www.bing.com/search?q=" + q, null, 15000), site); } catch { }
-                if (link == null) return l;
+                string why = null;
+                try { link = FirstResultLink(Net.GetPage("https://html.duckduckgo.com/html/?q=" + q), site); } catch (Exception ex) { why = ex.Message; }
+                if (link == null) try { link = FirstResultLink(Net.GetPage("https://www.bing.com/search?q=" + q), site); } catch (Exception ex) { why = ex.Message; }
+                if (link == null) { l.Problem = why != null ? "searching for it failed because " + why : "the search found nothing on " + site; return l; }
                 string title;
-                string text = PageText(Net.Get(link, null, 15000), out title);
-                if (text.Length < 40) return l;
+                string text = PageText(Net.GetPage(link), out title);
+                if (text.Length < 40) { l.Problem = "the page had no readable text"; return l; }
                 l.Title = string.IsNullOrWhiteSpace(title) ? site : title; l.Extract = text; l.Url = link;
             }
-            catch { }
+            catch (Exception ex) { l.Problem = ex.Message; }
             return l;
         }
 
@@ -446,14 +447,13 @@ namespace Fido
                     if (words.Length == 0) return l;
                     url = "https://www.biblegateway.com/quicksearch/?quicksearch=" + Uri.EscapeDataString(words) + "&version=" + rule.Version + "&searchtype=all";
                 }
-                string html = Net.Get(url, null, 15000);
+                string html = Net.GetPage(url);
                 string text = BibleText(html), title;
-                if (text.Length < 20) text = PageText(html, out title);
-                if (text.Length < 20) return l;
                 PageText(html, out title);
+                if (text.Length < 20) { l.Problem = "the page came back, but Fido couldn't find any verse text on it"; return l; }
                 l.Title = string.IsNullOrWhiteSpace(title) ? (reference ?? "Bible Gateway") : title; l.Extract = text; l.Url = url;
             }
-            catch { }
+            catch (Exception ex) { l.Problem = ex.Message; }
             return l;
         }
 

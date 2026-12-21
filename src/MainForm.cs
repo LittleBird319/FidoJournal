@@ -75,7 +75,10 @@ namespace Fido
             Layout += (s, e) => Arrange();
             _list.SelectedIndexChanged += (s, e) => ShowSelected();
             _list.KeyDown += ListKeyDown;
-            _view.Leave += (s, e) => { if (_viewStale) { _viewStale = false; ShowSelected(); } };
+            _view.Enter += (s, e) => { if (_viewStale) { _viewStale = false; var cur = Selected; _view.Text = cur == null ? "" : FullText(cur, _journal); } };
+            _view.Leave += (s, e) => { if (_viewStale) ShowSelected(); };
+            _list.Leave += (s, e) => FlushPending();
+            Deactivate += (s, e) => FlushPending();
             _list.DoubleClick += (s, e) => EditSelected();
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             _telegram = new TelegramListener(app, this);
@@ -517,6 +520,7 @@ namespace Fido
 
         void Refill(Entry select)
         {
+            _listPending = false;
             _shown = _journal.Newest().ToList();
             _list.BeginUpdate();
             _list.Items.Clear();
@@ -529,42 +533,40 @@ namespace Fido
             Text = "Fido - " + Path.GetFileNameWithoutExtension(_app.JournalFile ?? "Journal");
         }
 
-        bool _quiet, _viewStale;
+        bool _quietView, _viewStale, _listPending;
 
         /// <summary>
-        /// Brings in a change Fido made in the background (a thought, or a new entry) without rebuilding the list or moving the
-        /// selection, so the screen reader doesn't start reading the entry out again while Fido is speaking.
+        /// Brings in something Fido did in the background (a thought, a new entry). If you're on the list, it waits, because
+        /// changing the list under you makes the screen reader read the entry out again over Fido's voice; it comes in when you
+        /// leave the list, press a key in it, or switch windows. Anywhere else it comes in at once, without touching the entry
+        /// text you're reading.
         /// </summary>
-        void RefillQuiet(Entry changed)
+        void RefillLater(Entry changed)
         {
-            var before = Selected;
-            int oldIndex = _shown == null ? -1 : _shown.IndexOf(changed);
-            var fresh = _journal.Newest().ToList();
-            int newIndex = fresh.IndexOf(changed);
-            bool sameSet = oldIndex >= 0 && fresh.Count == _shown.Count && _list.Items.Count == _shown.Count;
-            bool addedOne = oldIndex < 0 && newIndex >= 0 && fresh.Count == _shown.Count + 1 && _shown.Count > 0 && _list.Items.Count == _shown.Count;
-            if (before == null || (!sameSet && !addedOne)) { Refill(before ?? changed); return; }
-            _quiet = true;
-            try
+            if (ContainsFocus && ActiveControl == _list)
             {
-                _shown = fresh;
-                _list.BeginUpdate();
-                if (addedOne) _list.Items.Insert(newIndex, Line(changed, _journal));
-                else _list.Items[oldIndex] = Line(changed, _journal);
-                int keep = _shown.IndexOf(before);
-                if (keep >= 0 && _list.SelectedIndex != keep) _list.SelectedIndex = keep;
-                _list.EndUpdate();
+                _listPending = true;
+                if (ReferenceEquals(Selected, changed)) _viewStale = true;   // the entry text box updates when you go there
+                return;
             }
-            finally { _quiet = false; }
-            if (ReferenceEquals(Selected, changed))
-            {
-                if (_view.Focused) _viewStale = true; else _view.Text = FullText(changed, _journal);
-            }
+            _quietView = true;
+            try { Refill(Selected ?? changed); } finally { _quietView = false; }
+        }
+
+        void FlushPending()
+        {
+            if (!_listPending) return;
+            Refill(Selected);
         }
 
         Entry Selected { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i] : null; } }
 
-        void ShowSelected() { if (_quiet) return; var e = Selected; _view.Text = e == null ? "" : FullText(e, _journal); }
+        void ShowSelected()
+        {
+            if (_quietView && _view.Focused) { _viewStale = true; return; }   // not while you're reading it
+            _viewStale = false;
+            var e = Selected; _view.Text = e == null ? "" : FullText(e, _journal);
+        }
 
         public void Select(Entry e) { int i = _shown.IndexOf(e); if (i >= 0) { _list.SelectedIndex = i; _list.Focus(); } }
 
@@ -572,6 +574,7 @@ namespace Fido
 
         void ListKeyDown(object sender, KeyEventArgs e)
         {
+            FlushPending();
             if (e.KeyCode == Keys.Enter && e.Modifiers == Keys.None) { EditSelected(); e.Handled = e.SuppressKeyPress = true; }
             else if (e.KeyCode == Keys.Delete && e.Modifiers == Keys.None) { DeleteSelected(); e.Handled = e.SuppressKeyPress = true; }
         }
@@ -709,7 +712,7 @@ namespace Fido
                         if (!_journal.Entries.Contains(entry)) return;
                         entry.FidoNotes.Add(note);
                         Save();
-                        RefillQuiet(entry);
+                        RefillLater(entry);
                         Sounds.Play(Sound.Words);
                         string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.NoteText(note);
                         words += " It's in the entry, under Fido's thoughts. Control Shift F replies.";
@@ -909,7 +912,7 @@ namespace Fido
                             var e = new Entry { When = DateText.ToMinute(DateTime.Now), Text = Learn.EntryText(summary), Source = Learn.Source, Tags = new List<string> { "Fido" } };
                             journal.Entries.Add(e);
                             Save();
-                            RefillQuiet(e);
+                            RefillLater(e);
                             Sounds.Play(Sound.Words);
                             KeepAwake(false);
                             Speech.Say("Fido finished reading your journal and wrote an entry about what it has learned about you. It's your newest entry. To answer it, press Control Shift F.", false);
