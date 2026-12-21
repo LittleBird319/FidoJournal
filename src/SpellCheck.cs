@@ -113,6 +113,8 @@ namespace Fido
         readonly TextBox _change = new TextBox();
         readonly ListBox _suggestions = new ListBox { Height = 140 };
         readonly HashSet<string> _ignored = new HashSet<string>();
+        /// <summary>Where the words ignored once are (Ignore skips just that one), so going round again never stops on them.</summary>
+        readonly List<int> _skipped = new List<int>();
         Misspelling _current;
         int _from;
         public int Changed;
@@ -131,7 +133,7 @@ namespace Fido
             AddButton("Close", DialogResult.Cancel);
             AcceptButton = change;
             change.Click += (s, e) => DoChange();
-            ignore.Click += (s, e) => { _from = _current.Start + _current.Length; Next(); };
+            ignore.Click += (s, e) => { _skipped.Add(_current.Start); _from = _current.Start + _current.Length; Next(); };
             ignoreAll.Click += (s, e) => { _ignored.Add(_current.Word.ToLowerInvariant()); Next(); };
             add.Click += (s, e) => { _journal.Dictionary.Add(_current.Word); DictionaryChanged = true; Speech.Say(_current.Word + " added to Fido's dictionary."); Next(); };
             _suggestions.SelectedIndexChanged += (s, e) =>
@@ -145,7 +147,7 @@ namespace Fido
 
         void Next()
         {
-            var all = Spelling.Check(_box.Text, _journal.Dictionary, _ignored);
+            var all = Spelling.Check(_box.Text, _journal.Dictionary, _ignored).Where(m => !_skipped.Contains(m.Start)).ToList();
             _current = all.FirstOrDefault(m => m.Start >= _from) ?? (_from > 0 ? all.FirstOrDefault() : null);
             if (_current == null)
             {
@@ -181,6 +183,9 @@ namespace Fido
             }
             _box.Select(start, len);
             _box.SelectedText = replacement;
+            // Words ignored further on have moved.
+            int moved = replacement.Length - len;
+            for (int i = 0; i < _skipped.Count; i++) if (_skipped[i] > start) _skipped[i] += moved;
             Changed++;
             _from = start + replacement.Length;
             Next();
