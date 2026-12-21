@@ -7,6 +7,11 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 2.1
+- When Fido adds a thought, or finishes reading your journal and writes his entry, he now slips it into the list
+  without rebuilding it or moving your place, so JAWS no longer reads the whole entry out again while Fido is
+  speaking in his own voice. If you're in the entry text when it happens, it updates when you leave it.
+
 What's new in 2.0
 - Fido only looks things up, and only gives a link, when you ask him to: for example "Fido, look up why dogs dream"
   or "Can you find out who wrote it?", in an entry or in a reply. A question you ask yourself, or "I wonder",

@@ -75,6 +75,7 @@ namespace Fido
             Layout += (s, e) => Arrange();
             _list.SelectedIndexChanged += (s, e) => ShowSelected();
             _list.KeyDown += ListKeyDown;
+            _view.Leave += (s, e) => { if (_viewStale) { _viewStale = false; ShowSelected(); } };
             _list.DoubleClick += (s, e) => EditSelected();
             Shown += (s, e) => { if (!_trayMode) { Ui.ForceForeground(this); Start(); } };
             _telegram = new TelegramListener(app, this);
@@ -528,9 +529,42 @@ namespace Fido
             Text = "Fido - " + Path.GetFileNameWithoutExtension(_app.JournalFile ?? "Journal");
         }
 
+        bool _quiet, _viewStale;
+
+        /// <summary>
+        /// Brings in a change Fido made in the background (a thought, or a new entry) without rebuilding the list or moving the
+        /// selection, so the screen reader doesn't start reading the entry out again while Fido is speaking.
+        /// </summary>
+        void RefillQuiet(Entry changed)
+        {
+            var before = Selected;
+            int oldIndex = _shown == null ? -1 : _shown.IndexOf(changed);
+            var fresh = _journal.Newest().ToList();
+            int newIndex = fresh.IndexOf(changed);
+            bool sameSet = oldIndex >= 0 && fresh.Count == _shown.Count && _list.Items.Count == _shown.Count;
+            bool addedOne = oldIndex < 0 && newIndex >= 0 && fresh.Count == _shown.Count + 1 && _shown.Count > 0 && _list.Items.Count == _shown.Count;
+            if (before == null || (!sameSet && !addedOne)) { Refill(before ?? changed); return; }
+            _quiet = true;
+            try
+            {
+                _shown = fresh;
+                _list.BeginUpdate();
+                if (addedOne) _list.Items.Insert(newIndex, Line(changed, _journal));
+                else _list.Items[oldIndex] = Line(changed, _journal);
+                int keep = _shown.IndexOf(before);
+                if (keep >= 0 && _list.SelectedIndex != keep) _list.SelectedIndex = keep;
+                _list.EndUpdate();
+            }
+            finally { _quiet = false; }
+            if (ReferenceEquals(Selected, changed))
+            {
+                if (_view.Focused) _viewStale = true; else _view.Text = FullText(changed, _journal);
+            }
+        }
+
         Entry Selected { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i] : null; } }
 
-        void ShowSelected() { var e = Selected; _view.Text = e == null ? "" : FullText(e, _journal); }
+        void ShowSelected() { if (_quiet) return; var e = Selected; _view.Text = e == null ? "" : FullText(e, _journal); }
 
         public void Select(Entry e) { int i = _shown.IndexOf(e); if (i >= 0) { _list.SelectedIndex = i; _list.Focus(); } }
 
@@ -667,7 +701,7 @@ namespace Fido
                         if (!_journal.Entries.Contains(entry)) return;
                         entry.FidoNotes.Add(note);
                         Save();
-                        Refill(Selected ?? entry);
+                        RefillQuiet(entry);
                         Sounds.Play(Sound.Words);
                         string words = (asked ? "Fido says: " : "Fido has a thought about your entry from " + DateText.DateAndTime(entry.When) + ": ") + Thoughts.NoteText(note);
                         words += " It's in the entry, under Fido's thoughts. Control Shift F replies.";
@@ -867,7 +901,7 @@ namespace Fido
                             var e = new Entry { When = DateText.ToMinute(DateTime.Now), Text = Learn.EntryText(summary), Source = Learn.Source, Tags = new List<string> { "Fido" } };
                             journal.Entries.Add(e);
                             Save();
-                            Refill(Selected ?? e);
+                            RefillQuiet(e);
                             Sounds.Play(Sound.Words);
                             KeepAwake(false);
                             Speech.Say("Fido finished reading your journal and wrote an entry about what it has learned about you. It's your newest entry. To answer it, press Control Shift F.", false);
