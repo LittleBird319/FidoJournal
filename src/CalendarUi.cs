@@ -198,7 +198,7 @@ namespace Fido
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
             string lead = r.Occurrence > DateTime.Now ? (r.Event.AllDay && r.Occurrence.Date == DateTime.Today ? "Today: " : "Coming up: ") : r.Occurrence.AddMinutes(-1) < DateTime.Now && DateTime.Now < r.Occurrence.AddMinutes(5) ? "Now: " : "";
-            _words = "Reminder. " + lead + r.Event.Title + ", " + r.Event.WhenText(r.Occurrence) + "." + (string.IsNullOrWhiteSpace(r.Event.Notes) ? "" : " Notes: " + r.Event.Notes.Replace("\n", " "));
+            _words = r.Event.JustReminder ? "Reminder: " + r.Event.Title + "." + (string.IsNullOrEmpty(r.Event.Repeat) ? "" : " (" + Repeats.Name(r.Event.Repeat) + ".)") : "Reminder. " + lead + r.Event.Title + ", " + r.Event.WhenText(r.Occurrence) + "." + (string.IsNullOrWhiteSpace(r.Event.Notes) ? "" : " Notes: " + r.Event.Notes.Replace("\n", " "));
             var box = Reading(_words, 80);
             AddRow("&Reminder:", box);
             var done = AddButton("&Done", DialogResult.OK);
@@ -310,7 +310,7 @@ namespace Fido
             {
                 foreach (var r in due)
                 {
-                    TelegramListener.SendReminder(App, "Reminder: " + r.Event.Title + ", " + r.Event.WhenText(r.Occurrence) + ".");
+                    if (!r.Event.JustReminder) TelegramListener.SendReminder(App, "Reminder: " + r.Event.Title + ", " + r.Event.WhenText(r.Occurrence) + ".");
                     using (var d = new ReminderDialog(r, App, PlaySound))
                     {
                         d.ShowDialog(_owner());
@@ -358,6 +358,122 @@ namespace Fido
                 }
             }
             catch { }
+        }
+    }
+}
+
+namespace Fido
+{
+    /// <summary>Reminders on their own: making one from a sentence, asking whether it repeats, and the list of them.</summary>
+    public static class QuickReminderUi
+    {
+        static readonly string[] RepeatChoices = { Repeats.None, Repeats.Hourly, Repeats.Daily, Repeats.Weekdays, Repeats.Weekly, Repeats.Monthly, Repeats.Yearly };
+
+        /// <summary>Asks how often it repeats. Null if the user cancels.</summary>
+        public static string AskRepeat(IWin32Window owner, string what)
+        {
+            int c = Ui.Choose(owner, "Repeat the reminder?", "Should Fido remind you to " + LowerFirst(what) + " again after that?",
+                "No, just once", "Every hour", "Every day", "Every weekday", "Every week", "Every month", "Every year");
+            return c < 0 ? null : RepeatChoices[c];
+        }
+
+        static string LowerFirst(string s) { return s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLower(s[0]) + s.Substring(1) : s; }
+
+        /// <summary>Ctrl+Shift+R: "in 20 minutes, check the laundry". True when one was made.</summary>
+        public static bool New(IWin32Window owner, Reminders rem)
+        {
+            using (var d = new DialogForm("New reminder"))
+            {
+                d.AddText("Say what and when, for example: in 20 minutes, check the laundry. Or: take dinner out at 4. Or: tomorrow at 9 AM, call the vet. Reminders made here aren't in the calendar and don't go to Telegram.");
+                var box = new TextBox { Width = DialogForm.TextWidth };
+                d.AddRow("&Remind me:", box);
+                d.AddButton("OK", DialogResult.OK); d.AddButton("Cancel", DialogResult.Cancel);
+                string what = null; DateTime when = DateTime.MinValue;
+                d.FormClosing += (s, e) =>
+                {
+                    if (d.DialogResult != DialogResult.OK) return;
+                    if (!QuickReminder.Parse(box.Text, DateTime.Now, out what, out when))
+                    {
+                        e.Cancel = true;
+                        Speech.Say(box.Text.Trim().Length == 0 ? "Type what to be reminded of, and when." : "Fido couldn't tell when, or what. Try something like: in 20 minutes, check the laundry.");
+                        box.Focus();
+                    }
+                };
+                d.Shown += (s, e) => box.Focus();
+                if (d.ShowDialog(owner) != DialogResult.OK) return false;
+                string repeat = AskRepeat(owner, what);
+                if (repeat == null) { Speech.Say("No reminder made."); return false; }
+                var ev = new CalendarEvent { Title = what, Start = when, JustReminder = true, Repeat = repeat, Reminders = new List<string> { RemindWhen.AtTime } };
+                rem.Add(ev, owner);
+                Speech.Say("I'll remind you to " + LowerFirst(what) + " " + QuickReminder.WhenSaid(when, DateTime.Now) + (repeat.Length == 0 ? "." : ", then " + Repeats.Name(repeat).ToLowerInvariant() + "."));
+                return true;
+            }
+        }
+    }
+
+    /// <summary>Ctrl+Shift+K: every reminder made on its own, soonest first.</summary>
+    public class RemindersWindow : DialogForm
+    {
+        readonly Reminders _rem;
+        readonly ListBox _list = new ListBox { Size = new Size(TextWidth + 160, 260), IntegralHeight = false };
+        List<KeyValuePair<CalendarEvent, DateTime>> _shown = new List<KeyValuePair<CalendarEvent, DateTime>>();
+
+        public RemindersWindow(Reminders rem) : base("Reminders")
+        {
+            _rem = rem;
+            AddRow("&Reminders:", _list);
+            var add = AddButton("&New reminder", DialogResult.None);
+            var repeat = AddButton("&How often...", DialogResult.None);
+            var del = AddButton("&Delete", DialogResult.None);
+            AddButton("Close", DialogResult.Cancel);
+            add.Click += (s, e) => New();
+            repeat.Click += (s, e) => ChangeRepeat();
+            del.Click += (s, e) => Delete();
+            _list.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { ChangeRepeat(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Delete) { Delete(); e.Handled = true; }
+                else if (e.KeyCode == Keys.N && e.Control) { New(); e.Handled = true; }
+            };
+            Fill(null);
+            Shown += (s, e) => { _list.Focus(); Speech.Say(_shown.Count == 0 ? "No reminders. Control N makes one." : DateText.Count(_shown.Count, "reminder", "reminders") + ". Enter changes how often, Delete removes.", false); };
+        }
+
+        void Fill(CalendarEvent select)
+        {
+            var now = DateTime.Now;
+            _shown = Calendar.Upcoming(_rem.Data, now, true);
+            _list.BeginUpdate(); _list.Items.Clear();
+            foreach (var x in _shown) _list.Items.Add(x.Key.Title + ", " + QuickReminder.WhenSaid(x.Value, now) + ". " + Repeats.Name(x.Key.Repeat) + ".");
+            if (_shown.Count == 0) _list.Items.Add("No reminders. Press Control N to make one.");
+            _list.EndUpdate();
+            _list.SelectedIndex = Math.Max(0, select == null ? 0 : _shown.FindIndex(x => x.Key == select));
+        }
+
+        CalendarEvent Sel { get { int i = _list.SelectedIndex; return i >= 0 && i < _shown.Count ? _shown[i].Key : null; } }
+
+        void New() { if (QuickReminderUi.New(this, _rem)) Fill(_rem.Data.Events.Last()); }
+
+        void ChangeRepeat()
+        {
+            var e = Sel; if (e == null) return;
+            string r = QuickReminderUi.AskRepeat(this, e.Title);
+            if (r == null) return;
+            // Repeating from the next time it's due, so the times stay the same.
+            var next = e.NextOccurrence(DateTime.Now);
+            if (next != null) e.Start = next.Value;
+            e.Repeat = r; _rem.Save(); Fill(e);
+            Speech.Say(Repeats.Name(r) + ".");
+        }
+
+        void Delete()
+        {
+            var e = Sel; if (e == null) return;
+            if (!Ui.YesNo(this, "Delete the reminder to " + e.Title + "?", false)) return;
+            int i = _list.SelectedIndex;
+            _rem.Data.Events.Remove(e); _rem.Save(); Fill(null);
+            _list.SelectedIndex = Math.Max(0, Math.Min(i, _list.Items.Count - 1));
+            Speech.Say("Deleted.");
         }
     }
 }

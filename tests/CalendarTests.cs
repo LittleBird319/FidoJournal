@@ -107,6 +107,30 @@ static class CalendarTests {
     Directory.Delete(Media.Folder(jf), true);
     var back = Storage.Decode(Storage.Encode(j, null), null);
     Check(back.Entries[0].Attachments.Count == 1 && back.Entries[0].Attachments[0].Name == "Recording", "attachments saved with the entry");
+    // 3.2: reminders on their own.
+    var qnow = new DateTime(2026, 12, 21, 10, 0, 0);
+    Func<string, string> Q = text => { string qw; DateTime t; return QuickReminder.Parse(text, qnow, out qw, out t) ? qw + " @ " + t.ToString("yyyy-MM-dd HH:mm") : "none"; };
+    Check(Q("in 20 minutes, check the laundry") == "Check the laundry @ 2026-12-21 10:20", Q("in 20 minutes, check the laundry"));
+    Check(Q("Check the laundry in twenty minutes") == "Check the laundry @ 2026-12-21 10:20", Q("Check the laundry in twenty minutes"));
+    Check(Q("remind me to feed the dog in an hour and a half") == "Feed the dog @ 2026-12-21 11:30", Q("remind me to feed the dog in an hour and a half"));
+    Check(Q("in half an hour stretch") == "Stretch @ 2026-12-21 10:30", Q("in half an hour stretch"));
+    Check(Q("in 2 hours call Chris") == "Call Chris @ 2026-12-21 12:00", Q("in 2 hours call Chris"));
+    Check(Q("take dinner out at 4") == "Take dinner out @ 2026-12-21 16:00", Q("take dinner out at 4"));
+    Check(Q("take pills at 9 am") == "Take pills @ 2026-12-22 09:00", Q("take pills at 9 am"));
+    Check(Q("tomorrow at 9 AM, call the vet") == "Call the vet @ 2026-12-22 09:00", Q("tomorrow at 9 AM, call the vet"));
+    Check(Q("tonight at 8 watch the show") == "Watch the show @ 2026-12-21 20:00", Q("tonight at 8 watch the show"));
+    Check(Q("Friday at 2:30 pm haircut") == "Haircut @ 2026-12-25 14:30", Q("Friday at 2:30 pm haircut"));
+    Check(Q("call the vet") == "none" && Q("in 20 minutes") == "none" && Q("") == "none", "no time, or nothing to remember, is refused");
+    Check(QuickReminder.WhenSaid(new DateTime(2026,12,21,16,0,0), qnow) == "at 4:00 PM today" && QuickReminder.WhenSaid(new DateTime(2026,12,22,9,0,0), qnow) == "at 9:00 AM tomorrow", "when said");
+    var hr = new CalendarEvent { Title = "Drink water", Start = new DateTime(2026,12,20,8,0,0), Repeat = Repeats.Hourly, JustReminder = true, Reminders = new List<string>{ RemindWhen.AtTime } };
+    Check(hr.NextOccurrence(qnow.AddMinutes(5)) == new DateTime(2026,12,21,11,0,0), "hourly next");
+    var qd = new CalendarData(); qd.Events.Add(hr);
+    var qapp = new AppSettings();
+    var qdue = Calendar.Due(qd, qapp, qnow.AddMinutes(2));
+    Check(qdue.Count == 1 && qdue[0].Occurrence == qnow, "hourly reminder due now");
+    Calendar.Answer(qd, qdue[0], qapp, qnow.AddMinutes(2));
+    Check(Calendar.Due(qd, qapp, qnow.AddMinutes(30)).Count == 0 && Calendar.Due(qd, qapp, qnow.AddMinutes(61)).Count == 1, "answered, then due again the next hour");
+    Check(Calendar.Upcoming(qd, qnow).Count == 0 && Calendar.Upcoming(qd, qnow, true).Count == 1, "reminders stay out of the calendar");
     return fails;
   }
 }

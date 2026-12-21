@@ -195,6 +195,7 @@ namespace Fido
             Add("&File", "New entry by &voice", Keys.Control | Keys.R, "Ctrl+R", () => NewEntry(true));
             Add("&File", "&Open this entry's attachments", Keys.Control | Keys.P, "Ctrl+P", PlayRecording);
             Add("&File", "New &event", Keys.Control | Keys.E, "Ctrl+E", NewEvent);
+            Add("&File", "New &reminder (in 20 minutes, check the laundry)", Keys.Control | Keys.Shift | Keys.R, "Ctrl+Shift+R", () => QuickReminderUi.New(this, Reminders));
             Add("&File", "&Attach a quote to this entry", Keys.Control | Keys.Shift | Keys.A, "Ctrl+Shift+A", AttachQuote);
             Add("&File", "&Import a diary", Keys.Control | Keys.I, "Ctrl+I", Import);
             Add("&File", "&Back up now", Keys.Control | Keys.B, "Ctrl+B", () => BackUp(true));
@@ -203,6 +204,7 @@ namespace Fido
             Add("&Go", "Go to a &date", Keys.Control | Keys.G, "Ctrl+G", GoToDate);
             Add("&Go", "&Find words", Keys.Control | Keys.F, "Ctrl+F", Find);
             Add("&Go", "&Calendar", Keys.Control | Keys.K, "Ctrl+K", OpenCalendar);
+            Add("&Go", "&Reminders", Keys.Control | Keys.Shift | Keys.K, "Ctrl+Shift+K", () => { using (var w = new RemindersWindow(Reminders)) w.ShowDialog(this); });
             Add("Fi&do", "&What do you think? (Fido's thoughts on this entry)", Keys.Control | Keys.T, "Ctrl+T", () => { var e = Selected; if (e != null) Think(e, true); });
             Add("Fi&do", "&Remove the last message in this entry's conversation with Fido", Keys.Control | Keys.Shift | Keys.T, "Ctrl+Shift+T", RemoveThought);
             Add("Fi&do", "&Learn about me, or how far along Fido's reading is", Keys.Control | Keys.Shift | Keys.L, "Ctrl+Shift+L", LearnCommand);

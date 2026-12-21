@@ -12,6 +12,10 @@ What's new in 3.2
   remembers it when you reply. There's no need to describe pictures yourself (F2 is still there for a name of your own).
 - Ctrl+Shift+D adds files to the selected entry, from the main window or the entry window. Fido looks at any pictures
   straight away.
+- Reminders on their own, apart from the calendar: Ctrl+Shift+R, then say what and when, like "in 20 minutes, check
+  the laundry", "take dinner out at 4" or "tomorrow at 9 AM, call the vet". Fido asks whether it should repeat: every
+  hour, day, weekday, week, month or year. Ctrl+Shift+K lists them (Enter changes how often, Delete removes).
+  They don't go to Telegram; only calendar events do.
 
 What's new in 3.1
 - Saying thank you to Fido gets a "you're welcome", and no longer brings back his last search. He is also told not to

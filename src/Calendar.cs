@@ -16,11 +16,11 @@ namespace Fido
 {
     public static class Repeats
     {
-        public const string None = "", Daily = "daily", Weekdays = "weekdays", Weekly = "weekly", Monthly = "monthly", Yearly = "yearly";
+        public const string None = "", Hourly = "hourly", Daily = "daily", Weekdays = "weekdays", Weekly = "weekly", Monthly = "monthly", Yearly = "yearly";
         public static readonly string[] All = { None, Daily, Weekdays, Weekly, Monthly, Yearly };
         public static string Name(string r)
         {
-            switch (r ?? "") { case Daily: return "Every day"; case Weekdays: return "Every weekday"; case Weekly: return "Every week"; case Monthly: return "Every month"; case Yearly: return "Every year"; default: return "Doesn't repeat"; }
+            switch (r ?? "") { case Hourly: return "Every hour"; case Daily: return "Every day"; case Weekdays: return "Every weekday"; case Weekly: return "Every week"; case Monthly: return "Every month"; case Yearly: return "Every year"; default: return "Doesn't repeat"; }
         }
     }
 
@@ -64,6 +64,8 @@ namespace Fido
         /// <summary>Occurrences marked done (their start times).</summary>
         [DataMember(Order = 9)] public List<DateTime> Done = new List<DateTime>();
         [DataMember(Order = 10)] public DateTime Created = DateTime.Now;
+        /// <summary>A reminder on its own ("in 20 minutes, check the laundry"), not an event: it isn't in the calendar and doesn't go to Telegram.</summary>
+        [DataMember(Order = 11)] public bool JustReminder;
 
         /// <summary>The first time this event happens at or after a moment (for all-day events, any time that day counts).</summary>
         public DateTime? NextOccurrence(DateTime from)
@@ -74,6 +76,8 @@ namespace Fido
             if (string.IsNullOrEmpty(Repeat)) return null;
             switch (Repeat)
             {
+                case Repeats.Hourly:
+                    { int hours = (int)Math.Floor((from - t).TotalHours); t = t.AddHours(Math.Max(0, hours - 1)); break; }
                 case Repeats.Daily:
                     { int days = (int)Math.Ceiling((from - t).TotalDays); t = t.AddDays(Math.Max(0, days - 1)); break; }
                 case Repeats.Weekly:
@@ -95,6 +99,7 @@ namespace Fido
         {
             switch (Repeat)
             {
+                case Repeats.Hourly: return t.AddHours(1);
                 case Repeats.Daily: case Repeats.Weekdays: return t.AddDays(1);
                 case Repeats.Weekly: return t.AddDays(7);
                 case Repeats.Monthly: return AddMonths(Start, (t.Year - Start.Year) * 12 + t.Month - Start.Month + 1);
@@ -202,7 +207,7 @@ namespace Fido
                 // The latest time this event has come round, among those whose first reminder has gone off: only that
                 // one matters. (A daily reminder missed yesterday isn't shown once today's has come.)
                 DateTime? latest = null;
-                var from = now.AddDays(-2);
+                var from = e.Repeat == Repeats.Hourly ? now.AddHours(-3) : now.AddDays(-2);
                 for (int i = 0; i < 14; i++)
                 {
                     var occ = e.NextOccurrence(from);
@@ -214,7 +219,7 @@ namespace Fido
                 var o = latest.Value;
                 if (e.Done.Contains(o)) continue;
                 var end = e.AllDay ? o.Date.AddDays(1) : o.AddHours(1);
-                if (now > end.AddDays(1)) continue;
+                if (now > end.AddDays(1) || (e.Repeat == Repeats.Hourly && now > o.AddHours(1))) continue;
                 DueReminder best = null;
                 foreach (var w in e.Reminders.Distinct())
                 {
@@ -249,10 +254,10 @@ namespace Fido
         public static void Snooze(CalendarData d, DueReminder r, TimeSpan howLong, DateTime now) { d.Snoozed[r.Key] = now + howLong; }
 
         /// <summary>Events coming up (their next time), soonest first, up to a year ahead.</summary>
-        public static List<KeyValuePair<CalendarEvent, DateTime>> Upcoming(CalendarData d, DateTime now)
+        public static List<KeyValuePair<CalendarEvent, DateTime>> Upcoming(CalendarData d, DateTime now, bool justReminders = false)
         {
             var list = new List<KeyValuePair<CalendarEvent, DateTime>>();
-            foreach (var e in d.Events)
+            foreach (var e in d.Events.Where(x => x.JustReminder == justReminders))
             {
                 var o = e.NextOccurrence(e.AllDay ? now.Date : now);
                 if (o != null && o.Value <= now.AddYears(1)) list.Add(new KeyValuePair<CalendarEvent, DateTime>(e, o.Value));
@@ -262,7 +267,120 @@ namespace Fido
 
         public static List<CalendarEvent> Past(CalendarData d, DateTime now)
         {
-            return d.Events.Where(e => string.IsNullOrEmpty(e.Repeat) && (e.AllDay ? e.Start.Date < now.Date : e.Start < now)).OrderByDescending(e => e.Start).ToList();
+            return d.Events.Where(e => !e.JustReminder && string.IsNullOrEmpty(e.Repeat) && (e.AllDay ? e.Start.Date < now.Date : e.Start < now)).OrderByDescending(e => e.Start).ToList();
+        }
+    }
+
+    /// <summary>
+    /// A reminder said in a sentence: "in 20 minutes, check the laundry", "take dinner out at 4", "tomorrow at 9 am call the vet",
+    /// "in an hour and a half, feed the dog". What's left once the time is taken out is what to be reminded of.
+    /// </summary>
+    public static class QuickReminder
+    {
+        static Regex R(string p) { return new Regex(p, RegexOptions.IgnoreCase); }
+        const string Num = @"(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety|a couple of|a few)";
+        static readonly Regex InRe = R(@"\b(?:in|after)\s+(?:(half an hour|half a hour|an hour and a half|a half hour)|" + Num + @"\s*(?:and a half\s+)?(minutes?|mins?|hours?|hrs?|days?|weeks?)(\s+and a half)?)\b");
+        static readonly Regex AtRe = R(@"\b(?:at|by)\s+(?:(noon|midday|midnight)|(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?)(?![\w:])|\b(noon|midnight|(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?))(?![\w:])");
+        static readonly Regex DayRe = R(@"\b(?:(day after tomorrow)|(tomorrow)|(today)|(tonight)|(?:on\s+|next\s+|this\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b");
+
+        static double Number(string w)
+        {
+            switch (w.ToLowerInvariant())
+            {
+                case "a": case "an": case "one": return 1; case "two": case "a couple of": return 2; case "three": case "a few": return 3; case "four": return 4; case "five": return 5;
+                case "six": return 6; case "seven": return 7; case "eight": return 8; case "nine": return 9; case "ten": return 10; case "eleven": return 11; case "twelve": return 12;
+                case "fifteen": return 15; case "twenty": return 20; case "thirty": return 30; case "forty": return 40; case "forty-five": return 45; case "fifty": return 50; case "sixty": return 60; case "ninety": return 90;
+            }
+            double n; return double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out n) ? n : 0;
+        }
+
+        /// <summary>False when no time could be found, or nothing is left to be reminded of.</summary>
+        public static bool Parse(string text, DateTime now, out string what, out DateTime when)
+        {
+            what = null; when = DateTime.MinValue;
+            string t = " " + (text ?? "").Trim() + " ";
+            now = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
+            var m = InRe.Match(t);
+            if (m.Success)
+            {
+                TimeSpan span;
+                if (m.Groups[1].Success) span = m.Groups[1].Value.ToLowerInvariant().Contains("and a half") ? TimeSpan.FromMinutes(90) : TimeSpan.FromMinutes(30);
+                else
+                {
+                    double n = Number(m.Groups[2].Value) + (m.Groups[4].Success || m.Value.ToLowerInvariant().Contains(" and a half ") ? 0.5 : 0);
+                    string u = m.Groups[3].Value.ToLowerInvariant();
+                    span = u.StartsWith("m") ? TimeSpan.FromMinutes(n) : u.StartsWith("h") ? TimeSpan.FromHours(n) : u.StartsWith("d") ? TimeSpan.FromDays(n) : TimeSpan.FromDays(7 * n);
+                }
+                if (span.TotalMinutes < 1) return false;
+                when = now + TimeSpan.FromMinutes(Math.Round(span.TotalMinutes));
+                t = t.Remove(m.Index, m.Length).Insert(m.Index, " ");
+            }
+            else
+            {
+                var d = DayRe.Match(t);
+                var a = AtRe.Match(t);
+                if (!a.Success && !d.Success) return false;
+                DateTime day = now.Date; bool dayGiven = d.Success;
+                if (d.Success)
+                {
+                    if (d.Groups[1].Success) day = now.Date.AddDays(2);
+                    else if (d.Groups[2].Success) day = now.Date.AddDays(1);
+                    else if (d.Groups[5].Success)
+                    {
+                        var want = (DayOfWeek)Enum.Parse(typeof(DayOfWeek), d.Groups[5].Value, true);
+                        int ahead = ((int)want - (int)now.DayOfWeek + 7) % 7;
+                        day = now.Date.AddDays(ahead == 0 ? 7 : ahead);
+                    }
+                }
+                TimeSpan time;
+                if (a.Success)
+                {
+                    string word = (a.Groups[1].Success ? a.Groups[1].Value : a.Groups[5].Value).ToLowerInvariant();
+                    if (word == "noon" || word == "midday") time = new TimeSpan(12, 0, 0);
+                    else if (word == "midnight") time = TimeSpan.Zero;
+                    else
+                    {
+                        bool at = a.Groups[2].Success;
+                        int h = int.Parse(at ? a.Groups[2].Value : a.Groups[6].Value);
+                        int mi = (at ? a.Groups[3] : a.Groups[7]).Success ? int.Parse((at ? a.Groups[3] : a.Groups[7]).Value) : 0;
+                        string ap = (at ? a.Groups[4] : a.Groups[8]).Value.ToLowerInvariant();
+                        if (mi > 59 || h > 23) return false;
+                        if (ap.StartsWith("p") && h < 12) h += 12;
+                        else if (ap.StartsWith("a") && h == 12) h = 0;
+                        else if (ap.Length == 0 && h >= 1 && h <= 12)
+                        {
+                            if (d.Success && d.Groups[4].Success && h < 12) h += 12;   // "tonight at 8"
+                            else if (!dayGiven) { var guess = now.Date + new TimeSpan(h, mi, 0); if (guess <= now && h < 12) h += 12; }   // "at 4": the next 4 o'clock
+                            else if (h >= 1 && h <= 6) h += 12;   // "tomorrow at 3" is more likely the afternoon
+                        }
+                        time = new TimeSpan(h, mi, 0);
+                    }
+                    t = t.Remove(a.Index, a.Length).Insert(a.Index, " ");
+                    d = DayRe.Match(t);
+                }
+                else time = d.Groups[4].Success ? new TimeSpan(19, 0, 0) : new TimeSpan(9, 0, 0);   // "tomorrow, call the vet": in the morning
+                when = day + time;
+                if (!dayGiven && when <= now) when = when.AddDays(1);
+                if (when <= now) return false;
+                if (d.Success) t = t.Remove(d.Index, d.Length).Insert(d.Index, " ");
+            }
+            t = Regex.Replace(t, @"\s+", " ").Trim();
+            t = Regex.Replace(t, @"^(?:please\s+)?(?:fido,?\s+)?(?:please\s+)?(?:remind me|reminder)\s*(?:to|that|about|of)?\b", "", RegexOptions.IgnoreCase).Trim();
+            t = Regex.Replace(t, @"^[\s,:;-]+|[\s,:;-]+$", "");
+            t = Regex.Replace(t, @"^(?:to|that|and|then)\s+", "", RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"\s+(?:to|on|at)$", "", RegexOptions.IgnoreCase).Trim().TrimEnd('.', '!', ',');
+            t = Regex.Replace(t, @"\s+([,.!?])", "$1");
+            if (t.Length == 0) return false;
+            what = char.ToUpper(t[0]) + t.Substring(1);
+            return true;
+        }
+
+        /// <summary>"at 4:00 PM today", "at 9:00 AM tomorrow", or the whole date further off.</summary>
+        public static string WhenSaid(DateTime when, DateTime now)
+        {
+            if (when.Date == now.Date) return "at " + DateText.Time(when) + " today";
+            if (when.Date == now.Date.AddDays(1)) return "at " + DateText.Time(when) + " tomorrow";
+            return "on " + DateText.DateAndTime(when);
         }
     }
 
