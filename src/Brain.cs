@@ -166,7 +166,7 @@ namespace Fido
             var psi = new ProcessStartInfo(Server, "-m \"" + ModelPath(id) + "\" --host 127.0.0.1 --port " + _port + " -c 8192 -np 1 -t " + threads)
             { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = EngineFolder, RedirectStandardOutput = true, RedirectStandardError = true };
             _server = new Process { StartInfo = psi };
-            _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) lock (errTail) { errTail.Enqueue(e.Data); while (errTail.Count > 3) errTail.Dequeue(); } };
+            _server.OutputDataReceived += (s, e) => { }; _server.ErrorDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) lock (errTail) { errTail.Enqueue(e.Data); while (errTail.Count > 40) errTail.Dequeue(); } };
             _server.Start();
             _server.BeginOutputReadLine(); _server.BeginErrorReadLine();
             try { _server.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
@@ -179,8 +179,14 @@ namespace Fido
                 {
                     int code = _server.ExitCode; _server = null;
                     if (code == unchecked((int)0xC0000135)) throw new SpeechToText.RuntimeMissingException();
-                    string why; lock (errTail) why = string.Join(" ", errTail.ToArray());
-                    if (why.Length > 240) why = why.Substring(why.Length - 240);
+                    string why;
+                    lock (errTail)
+                    {
+                        var lines = errTail.ToArray();
+                        var telling = lines.Where(x => Regex.IsMatch(x, "error|fail|alloc|unable|memory|mmap|invalid", RegexOptions.IgnoreCase)).ToArray();
+                        why = string.Join(" | ", (telling.Length > 0 ? telling : lines).Reverse().Take(4).Reverse().Select(x => x.Length > 160 ? x.Substring(0, 160) : x).ToArray());
+                    }
+                    if (why.Length > 600) why = why.Substring(why.Length - 600);
                     throw new InvalidOperationException("Fido's brain stopped while starting. There may not be enough free memory; closing other programs, or choosing the quicker brain in Settings, can help." + (why.Length > 0 ? " The brain said: " + why : " It gave no reason (exit code " + code + ")."));
                 }
                 try { var r = Net.Get("http://127.0.0.1:" + _port + "/health", null, 3000); if (r.Contains("ok")) return; } catch { }
@@ -195,9 +201,24 @@ namespace Fido
 
         public static string Ask(string id, List<KeyValuePair<string, string>> messages, CancellationToken cancel, int maxTokens)
         {
+            bool unused; return Ask(id, messages, cancel, maxTokens, false, out unused);
+        }
+
+        /// <summary>
+        /// Like Ask, but when the chosen brain won't start (usually for want of memory) and the Quicker one is on this computer,
+        /// the Quicker one answers instead, so there's an answer rather than an error. fellBack says that it did.
+        /// </summary>
+        public static string Ask(string id, List<KeyValuePair<string, string>> messages, CancellationToken cancel, int maxTokens, bool fallBack, out bool fellBack)
+        {
+            fellBack = false;
             lock (Gate)
             {
-                EnsureRunning(id, cancel);
+                try { EnsureRunning(id, cancel); }
+                catch (InvalidOperationException) when (fallBack && id != Models[0].Id && HasModel(Models[0].Id) && !cancel.IsCancellationRequested)
+                {
+                    id = Models[0].Id; fellBack = true;
+                    EnsureRunning(id, cancel);
+                }
                 _lastUsed = DateTime.Now;
                 var body = Encoding.UTF8.GetBytes(RequestJson(messages, maxTokens));
                 var http = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/v1/chat/completions");

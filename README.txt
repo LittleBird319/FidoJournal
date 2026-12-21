@@ -7,6 +7,11 @@ Fido is Latin for "I trust."
 Fido is a diary, not a doctor, therapist, counselor, lawyer or any other professional, and it never
 gives that kind of advice.
 
+What's new in 3.0
+- If the Smarter brain can't start (the computer is short of memory), the Quicker brain answers instead, if it's on
+  your computer, and the thought says so. You get an answer, not an error.
+- When the brain can't start and nothing else answers, the message now shows the lines that explain why.
+
 What's new in 2.9
 - Fido's brain no longer runs a computer short of memory when it restarts: the old one is now fully closed before a new
   one starts, it tries once more by itself if the first start fails, and it asks for a slightly smaller working area (his

@@ -720,8 +720,10 @@ namespace Fido
                     if (note == null)
                     {
                         bool lookup = lookups.Any(x => x.Extract != null);
-                        var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None, lookup ? 220 : 320);
+                        bool fell;
+                        var reply = Brain.Ask(model, Thoughts.Prompt(entry, related, lookups, DateTime.Now, known), System.Threading.CancellationToken.None, lookup ? 220 : 320, true, out fell);
                         note = Thoughts.Note(reply, lookups);
+                        if (fell) note.Text += " (The Smarter brain couldn't start, so the Quicker brain answered.)";
                     }
                 }
                 catch (Exception ex) { failed = ex; }
