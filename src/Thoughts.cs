@@ -106,7 +106,7 @@ namespace Fido
             var list = new List<string>();
             foreach (Match m in RequestRe.Matches(text ?? "")) list.Add(m.Groups["q"].Value.Trim().TrimEnd('?', ',', ' '));
             // Questions about Fido himself ("what do you think", "what's your favorite") and about the journal ("when did I...") aren't for the web.
-            return list.Where(q => q.Length >= 4 && !Regex.IsMatch(q, @"\b(you|your|yours|yourself)\b", RegexOptions.IgnoreCase) && WhenAsk.Find(q) == null).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+            return list.Where(q => q.Length >= 4 && !Regex.IsMatch(q, @"\b(you|your|yours|yourself|ya)\b", RegexOptions.IgnoreCase) && WhenAsk.Find(q) == null).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
         }
 
         static readonly Regex ThanksRe = new Regex(@"^\s*(?:aw+,?\s+|oh,?\s+|ok(?:ay)?,?\s+)?(?:thank you|thanks|thank ya|thx)\b", RegexOptions.IgnoreCase);
@@ -135,7 +135,7 @@ namespace Fido
             "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. " +
             "Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. " +
             "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. " +
-            "When the user writes to you, \"you\" and \"your\" mean you, Fido, and things of yours (your thoughts, your brain, your opinion); \"I\", \"me\" and \"my\" mean the user. Answer questions about yourself as Fido. " +
+            "When the user writes to you, \"you\" and \"your\" (and you're, you'll, you've, you'd, yours, yourself) mean you, Fido, and things of yours (your thoughts, your brain, your opinion); \"I\", \"me\" and \"my\" mean the user. Answer questions about yourself as Fido. " +
             "Keep it short: two to five sentences, plain words, no lists or headings. You may end with one gentle question. Don't start with a greeting.";
 
         /// <summary>The conversation Fido's brain is given: the rules, the entry, the earlier entries, and anything looked up.</summary>

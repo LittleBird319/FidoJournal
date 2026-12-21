@@ -120,7 +120,8 @@ static class ThoughtTests {
     var wc = WhenAsk.Ask(wj, WhenAsk.Find("how many times did I make pancakes"), new DateTime(2026,12,21)); Check(wc.Text == "You wrote about that once, on Tuesday, December 1, 2026.", "count: " + wc.Text);
     Check(WhenAsk.Ask(wj, WhenAsk.Find("when did I go skydiving"), DateTime.Now).Found.Count == 0, "nothing found is said");
     Check(Thoughts.Requests("Fido, when did I last go to the vet?").Count == 0 && Thoughts.Requests("Fido, what do you think about it?").Count == 0 && Thoughts.Requests("Fido, why do cats purr?").Count == 1, "journal and you-questions aren't looked up");
-    Check(Thoughts.Rules.Contains("\"you\" and \"your\" mean you, Fido"), "you means Fido");
+    Check(Thoughts.Rules.Contains("mean you, Fido") && Thoughts.Rules.Contains("you're, you'll"), "you means Fido");
+    Check(Thoughts.Requests("Fido, do you're thinking it's fine?").Count == 0 && Thoughts.Requests("Fido, what'll you’ll do?").Count == 0 && Thoughts.Requests("Fido, how will you'll know?").Count == 0, "contractions are about Fido too");
     var paras = WordExport.Paragraphs(wj, 2026, true);
     Check(paras[0].Value == "Fido Journal, 2026" && paras[1].Key == "Heading1" && paras[1].Value == "Friday, November 20, 2026" && paras[2].Key == "Heading2" && paras[2].Value == "9:00 AM", "export layout");
     var docx = WordExport.Docx(paras);
