@@ -1,0 +1,57 @@
+{
+  "Version": 1,
+  "Entries": [
+    {
+      "Id": "63154f109a47463e9b776d01409b7bb2",
+      "When": "2026-12-21T17:55:00",
+      "Text": "Walked the dog. “Good boy”",
+      "Doing": "Playing a game",
+      "DoingDetail": "Stardew Valley",
+      "Feeling": "Happy",
+      "Music": "",
+      "Tags": [
+        "Walks"
+      ],
+      "QuoteIds": [ ],
+      "Source": "fido",
+      "TimeGuessed": false,
+      "Fingerprint": "7e840d6c357592c32f525a8d6ed2db057948e77b230cbc6f50557e447c59004a",
+      "Created": "2026-12-21T18:16:09",
+      "Changed": "2026-12-21T18:16:09",
+      "Attachments": [
+        {
+          "Id": "062b78726e0b46189a97aa4b3209fd31",
+          "File": "a.wav",
+          "Name": "Recording",
+          "Added": "2026-12-21T18:01:00",
+          "Locked": false,
+          "Seen": ""
+        }
+      ],
+      "Weather": "",
+      "FidoNotes": [
+        {
+          "When": "2026-12-21T18:00:00",
+          "Text": "Sounds fun.",
+          "Sources": [ ],
+          "FromUser": false
+        }
+      ]
+    }
+  ],
+  "Quotes": [
+    {
+      "Id": "282b675445fd42ea8db5bc6d4f590546",
+      "Text": "Hi",
+      "Author": "Me",
+      "Source": "",
+      "Added": "2026-01-01T00:00:00"
+    }
+  ],
+  "ExtraFeelings": [ ],
+  "ExtraDoings": [ ],
+  "Dictionary": [ ],
+  "ImportedIds": [ ],
+  "Inbox": [ ],
+  "Learning": null
+}
