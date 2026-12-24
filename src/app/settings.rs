@@ -1,5 +1,5 @@
-//! The Settings window, in tabs. Settings for parts of Fido that aren't in this preview yet are
-//! still shown and kept, so nothing set in the C# Fido is lost.
+//! The Settings window, in tabs. Settings kept from the C# Fido are still shown and kept, so nothing
+//! set there is lost.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -87,7 +87,7 @@ pub fn show(parent: &dyn WxWidget, s: &mut AppSettings, has_password: bool) -> O
     let to_tray = check(&general, "Closing the window keeps Fido running in the &notification area for reminders", !s.close_to_tray_off);
     let ask_password = check(&general, "Ask for the journal's &password when Fido is opened from the notification area", !s.tray_opens_without_password);
     let starts = crate::winsys::starts_with_windows(crate::STARTUP_NAME);
-    let start_windows = check(&general, "Start this Fido (the Rust preview) when &Windows starts. It opens its window, ready for the password", starts);
+    let start_windows = check(&general, "Start Fido when &Windows starts. It opens its window, ready for the password", starts);
 
     // Recording
     let (rec_panel, rec) = page("Recording");

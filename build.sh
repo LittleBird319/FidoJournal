@@ -4,7 +4,7 @@
 # MinGW-w64 (x86_64-w64-mingw32-gcc and g++), NSIS (makensis), curl, unzip and sha256sum.
 set -e
 cd "$(dirname "$0")"
-VERSION=${1:-0.10.4}
+VERSION=${1:-4.0}
 mkdir -p tools build/speech out
 
 # The speech engine (whisper.cpp, MIT license), fetched once and checked against its known fingerprint.
@@ -21,5 +21,5 @@ cp installer/whisper-license.txt build/speech/LICENSE-whisper.cpp.txt
 (cd core && cargo test --target "$(rustc -vV | sed -n 's/host: //p')" -Z build-std=std,panic_abort 2>/dev/null || cargo test)
 RUSTC_BOOTSTRAP=1 cargo build --release
 cp target/x86_64-pc-windows-gnu/release/Fido.exe build/Fido.exe
-makensis -V2 -DVERSION="$VERSION" -DOUTDIR="$PWD/out" -DBUILD="$PWD/build" installer/FidoPreview.nsi
-echo "Built out/Fido Rust Preview Setup $VERSION.exe"
+makensis -V2 -DVERSION="$VERSION" -DOUTDIR="$PWD/out" -DBUILD="$PWD/build" installer/Fido.nsi
+echo "Built out/FidoJournal-Setup-$VERSION.exe"

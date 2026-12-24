@@ -25,6 +25,7 @@ mod settings;
 mod sounds;
 mod speech;
 mod spell;
+mod updates;
 mod voice;
 mod winsys;
 mod wordfiles;
@@ -119,6 +120,7 @@ const COMMANDS: &[Command] = &[
     Command { menu: "&Go", name: "Open a &link in this entry", keys: "Ctrl+L", run: |a| a.open_link() },
     Command { menu: "&Help", name: "&Keyboard shortcuts", keys: "F1", run: |a| a.show_shortcuts() },
     Command { menu: "&Help", name: "What Fido &will and won't do", keys: "", run: |a| crate::dialogs::info(&a.frame, NO_ADVICE) },
+    Command { menu: "&Help", name: "Check for &updates", keys: "", run: |a| a.check_online(false) },
     Command { menu: "&Help", name: "&About Fido", keys: "", run: |a| a.about() },
 ];
 
@@ -166,6 +168,10 @@ struct App {
     connections: connections::State,
     /// Clock ticks until the next look at the reminders.
     reminder_ticks: Cell<u32>,
+    /// An update check on its way from GitHub, and whether it was asked for (or quiet, at opening).
+    online: RefCell<Option<(Receiver<Result<updates::Info, String>>, bool)>>,
+    /// The chosen update, downloading.
+    downloading: RefCell<Option<Receiver<Result<PathBuf, String>>>>,
 }
 
 fn with(app: &Weak<App>, f: impl FnOnce(&Rc<App>)) {
@@ -214,8 +220,9 @@ fn other_fido_running() -> bool {
     false
 }
 
-/// The name Fido starts with Windows under. The C# Fido uses "Fido".
-pub const STARTUP_NAME: &str = "FidoRustPreview";
+/// The name Fido starts with Windows under, the same as the C# Fido's. The preview used its own.
+pub const STARTUP_NAME: &str = "Fido";
+const PREVIEW_STARTUP_NAME: &str = "FidoRustPreview";
 
 fn main() {
     attachments::clean_temporary();
@@ -286,6 +293,8 @@ impl App {
             pictures: pictures::State::default(),
             connections: connections::State::default(),
             reminder_ticks: Cell::new(8),
+            online: RefCell::new(None),
+            downloading: RefCell::new(None),
         });
         if let Some(p) = cal_problem {
             say_after(&format!("Fido couldn't open your calendar: {p}"));
@@ -375,8 +384,8 @@ impl App {
 
         let tray = {
             let (a1, a2) = (w(), w());
-            Tray::builder("Fido (Rust preview)")
-                .show_hide_label("&Open the Fido preview", "Open the Fido preview")
+            Tray::builder("Fido")
+                .show_hide_label("&Open Fido", "Open Fido")
                 .on_click(move || with(&a1, |app| app.show_from_tray()))
                 .on_show_hide(move || with(&a2, |app| app.show_from_tray()))
                 .build(&self.frame)
@@ -416,6 +425,7 @@ impl App {
                         app.reminder_ticks.set(t - 1);
                     }
                     app.take_thoughts();
+                    app.take_online();
                     app.background_tick();
                     app.pictures_tick();
                     app.connections_tick();
@@ -485,7 +495,7 @@ impl App {
         while other_fido_running() {
             if !dialogs::yes_no(
                 &self.frame,
-                "The other Fido is running. Close it completely first (in it, File, Exit Fido), so the two don't save over each other's changes. Choose Yes once it's closed, or No to exit.",
+                "An older Fido is still running. Close it completely first (in it, File, Exit Fido), so the two don't save over each other's changes. Choose Yes once it's closed, or No to exit.",
             ) {
                 self.exit_fully();
                 return;
@@ -592,6 +602,10 @@ impl App {
 
     fn after_unlock(&self) {
         self.safety_copy();
+        self.move_startup();
+        if self.settings.borrow().check_updates_at_start {
+            self.check_online(true);
+        }
         self.refill(None);
         self.back_up_daily();
         self.background_opened();
@@ -608,17 +622,138 @@ impl App {
         self.list.set_focus();
     }
 
-    /// While this is a preview, the journal is copied as it is before the preview saves anything,
-    /// so the C# Fido's last save can always be gone back to.
+    /// The first time Fido 4 opens a journal, it's copied as the C# Fido left it, so that can always
+    /// be gone back to. After that, the usual backups do the job.
     fn safety_copy(&self) {
         let file = self.journal_file();
         let folder = storage::backup_folder_for(&self.settings.borrow(), &file);
         let name = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let stamp = Local::now().format("%Y-%m-%d %H-%M-%S");
-        let target = folder.join(format!("{name} before the Rust preview {stamp}.fido"));
-        if std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&file, &target)).is_err() {
-            problem(&self.frame, &format!("Fido couldn't make a safety copy of your journal in {}. Close this preview and use the other Fido.", folder.display()));
+        let mark = format!("{name} before Fido 4");
+        let have = std::fs::read_dir(&folder)
+            .map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with(&mark)))
+            .unwrap_or(false);
+        if have {
+            return;
         }
+        let stamp = Local::now().format("%Y-%m-%d %H-%M-%S");
+        let target = folder.join(format!("{mark} {stamp}.fido"));
+        if std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&file, &target)).is_err() {
+            problem(&self.frame, &format!("Fido couldn't make a safety copy of your journal in {}.", folder.display()));
+        }
+    }
+
+    /// Starting with Windows moves from the preview's name, or the C# Fido's command, to this Fido.
+    fn move_startup(&self) {
+        let preview = winsys::starts_with_windows(PREVIEW_STARTUP_NAME);
+        if (preview || winsys::starts_with_windows(STARTUP_NAME))
+            && let Ok(exe) = std::env::current_exe()
+        {
+            winsys::set_start_with_windows(STARTUP_NAME, Some(&format!("\"{}\" /startup", exe.display())));
+        }
+        if preview {
+            winsys::set_start_with_windows(PREVIEW_STARTUP_NAME, None);
+        }
+    }
+
+    /// Asks GitHub whether there's a newer Fido. Quiet at opening: it only speaks up for a new version not skipped.
+    fn check_online(&self, quiet: bool) {
+        if self.online.borrow().is_some() || self.downloading.borrow().is_some() {
+            if !quiet {
+                say("Fido is already checking for updates.");
+            }
+            return;
+        }
+        if !quiet {
+            say("Checking for updates.");
+        }
+        let feed = updates::feed(self.settings.borrow().update_feed_url.as_deref());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || drop(tx.send(updates::check(&feed))));
+        *self.online.borrow_mut() = Some((rx, quiet));
+    }
+
+    /// On the clock: an answer from GitHub, or a finished download, once no other window is open.
+    fn take_online(&self) {
+        if self.window_open() {
+            return;
+        }
+        let done = self.downloading.borrow().as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(r) => Some(r),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("the download stopped".into())),
+            Err(mpsc::TryRecvError::Empty) => None,
+        });
+        if let Some(r) = done {
+            *self.downloading.borrow_mut() = None;
+            self.install_update(r);
+            return;
+        }
+        let got = {
+            let o = self.online.borrow();
+            let Some((rx, quiet)) = o.as_ref() else { return };
+            match rx.try_recv() {
+                Ok(r) => Some((r, *quiet)),
+                Err(mpsc::TryRecvError::Disconnected) => Some((Err("the check stopped".into()), *quiet)),
+                Err(mpsc::TryRecvError::Empty) => None,
+            }
+        };
+        let Some((result, quiet)) = got else { return };
+        *self.online.borrow_mut() = None;
+        match result {
+            Err(e) if !quiet => problem(&self.frame, &format!("Fido couldn't check for updates: {e}.")),
+            Err(_) => {}
+            Ok(info) if !updates::is_newer(&info.version, VERSION) => {
+                if !quiet {
+                    dialogs::info(&self.frame, format!("You have the newest Fido, version {}.", updates::shown(VERSION)));
+                }
+            }
+            Ok(info) => {
+                if quiet && self.settings.borrow().skipped_version.as_deref() == Some(info.version.as_str()) {
+                    return;
+                }
+                self.offer_update(info);
+            }
+        }
+    }
+
+    fn offer_update(&self, info: updates::Info) {
+        let notes = info.notes.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| format!(" {n}")).unwrap_or_default();
+        let label = format!(
+            "Fido {} is available. You have {}.{notes} Updating never changes your journal, backups or settings.",
+            updates::shown(&info.version),
+            updates::shown(VERSION)
+        );
+        match dialogs::choose(&self.frame, "Update available", &label, &["Install now".to_owned(), "Later".to_owned(), "Skip this version".to_owned()]) {
+            Some(0) => {
+                say("Downloading the update. Fido will close and open again when it's installed.");
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || drop(tx.send(updates::download(&info))));
+                *self.downloading.borrow_mut() = Some(rx);
+            }
+            Some(2) => {
+                self.settings.borrow_mut().skipped_version = Some(info.version.clone());
+                storage::save_settings(&self.settings.borrow());
+            }
+            _ => {}
+        }
+    }
+
+    fn install_update(&self, downloaded: Result<PathBuf, String>) {
+        let file = match downloaded {
+            Ok(f) => f,
+            Err(e) => {
+                problem(&self.frame, &format!("The update couldn't be downloaded: {e}."));
+                return;
+            }
+        };
+        if self.unlocked.get() {
+            self.save();
+        }
+        storage::save_settings(&self.settings.borrow());
+        if let Err(e) = updates::start_installer(&file) {
+            problem(&self.frame, &format!("The update couldn't start: {e}."));
+            return;
+        }
+        self.exit_fully();
     }
 
     fn save(&self) {
@@ -1820,7 +1955,7 @@ impl App {
     fn about(&self) {
         dialogs::info(
             &self.frame,
-            format!("Fido {VERSION}\r\nYour secrets are safe with me.\r\n\r\nFido is Latin for \"I trust.\""),
+            format!("Fido {}\r\nYour secrets are safe with me.\r\n\r\nFido is Latin for \"I trust.\"", updates::shown(VERSION)),
         );
     }
 }

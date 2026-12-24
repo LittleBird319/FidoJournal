@@ -16,6 +16,7 @@ fido_core = { path = "core" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 regex = "1"
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp", "tiff"] }
 sha2 = "0.10"
