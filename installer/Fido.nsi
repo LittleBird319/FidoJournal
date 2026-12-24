@@ -173,6 +173,8 @@ Section "Fido" Main
   ${EndIf}
   Delete "$SMPROGRAMS\Fido (Rust preview).lnk"
   DeleteRegKey HKCU "${PREVIEWKEY}"
+  ; A file still in use is removed when Windows next restarts, by itself: no need to ask for a restart now.
+  SetRebootFlag false
 SectionEnd
 
 Function MakeDesktopShortcut
