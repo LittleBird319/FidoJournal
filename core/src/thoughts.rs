@@ -204,7 +204,7 @@ pub const RULES: &str = concat!(
     "If an earlier entry doesn't really match, don't force it. Never make up things the user didn't write. ",
     "Stay with what this entry is about. Don't bring up people, pets, places or subjects the entry doesn't mention, even ones the user often writes about. ",
     "People named in an entry may be famous people, performers, athletes or characters the user watched, read about or follows; the entry's tags and what the user was doing tell you (a wrestling tag means wrestlers, a TV show means its characters or cast). Never call someone the user's friend or family unless the user's own entries say so. ",
-    "Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. ",
+    "When the user put a link in the entry and what the page says is given, you may talk about that page, naming it by its title, and only from what is given. Only when the user has asked you to look something up, and text from a web page is given, answer briefly from that text only, and name the source (Wikipedia or the site) with the page's title. If several sources are given, you may use more than one. If they asked and no text is given, say you couldn't look it up. If they didn't ask, don't look anything up and don't answer questions they were only asking themselves. Never write web addresses or links yourself. ",
     "For anything about health, medicine, the law or money, only reflect what the user wrote, and suggest asking a qualified person if it seems important. ",
     "When the user writes to you, \"you\" and \"your\" (and you're, you'll, you've, you'd, yours, yourself) mean you, Fido, and things of yours (your thoughts, your brain, your opinion); \"I\", \"me\" and \"my\" mean the user. Answer questions about yourself as Fido. ",
     "You are Fido; never call the user Fido. ",
@@ -283,7 +283,7 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
     let t = thread(entry);
     let replying = t.last().is_some_and(|n| n.from_user);
     // A lookup gets a short prompt (what was asked, and what was found): the answer is in the found text.
-    let looking_up = lookups.iter().any(|l| l.extract.is_some());
+    let looking_up = lookups.iter().any(|l| l.extract.is_some() && !l.linked);
     // Answering a reply, earlier entries only pull Fido back to old subjects.
     let related: &[Related] = if replying || looking_up { &[] } else { related };
     let known = if looking_up { "" } else { known };
@@ -353,7 +353,23 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
             sb.push_str("\nThe user just replied to you. Answer what they said.\n");
         }
     }
-    for l in lookups {
+    for l in lookups.iter().filter(|l| l.linked) {
+        sb.push('\n');
+        match &l.extract {
+            Some(x) => sb.push_str(&format!(
+                "The user put a link in this entry, to a page on {}{}. What that page says: {}\n",
+                l.site.as_deref().unwrap_or("the web"),
+                l.title.as_deref().map_or_else(String::new, |t| format!(" called \"{t}\"")),
+                clip(x, 1000)
+            )),
+            None => sb.push_str(&format!(
+                "The user put a link in this entry, to a page on {}, but it couldn't be read{}. Don't guess what it says.\n",
+                l.site.as_deref().unwrap_or("the web"),
+                l.problem.as_ref().map_or_else(String::new, |p| format!(" ({p})"))
+            )),
+        }
+    }
+    for l in lookups.iter().filter(|l| !l.linked) {
         sb.push('\n');
         match &l.extract {
             Some(x) => sb.push_str(&format!(

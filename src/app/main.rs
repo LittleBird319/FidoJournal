@@ -1435,6 +1435,21 @@ impl App {
         // and even if his thoughts after saving are off.
         let requests = if look_up_off { Vec::new() } else { thoughts::requests(&ask_text) };
         let asked = asked || (!requests.is_empty() && brain::ready(&setting));
+        // Links in the entry are read when you ask what Fido thinks (or in a reply, a link you give, or the
+        // entry's when you ask about it), so he can talk about the page. Never on his own.
+        static ABOUT_LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::RegexBuilder::new(r"\b(link|links|video|page|article|site|website|post|listing|product|recipe|story)\b").case_insensitive(true).build().expect("valid")
+        });
+        let links: Vec<String> = if look_up_off || !asked {
+            Vec::new()
+        } else {
+            let mut l = fido_core::connect::links_in(&ask_text);
+            if l.is_empty() && (!replying || ABOUT_LINK.is_match(&ask_text)) {
+                l = fido_core::connect::links_in(&entry.text);
+            }
+            l.truncate(2);
+            l
+        };
         // He doesn't add a second thought on his own while his last one hasn't been answered.
         if !asked && (last.is_some() && !replying || offer_off || !brain::ready(&setting) || entry.text.chars().count() < 60) {
             return;
@@ -1480,13 +1495,22 @@ impl App {
         // A thought goes first: Fido's reading in the background waits.
         self.pause_background();
         if asked {
-            say(if requests.is_empty() { "Fido is thinking. This can take a little while." } else { "Fido is looking it up. This can take a little while." });
+            say(if !requests.is_empty() {
+                "Fido is looking it up. This can take a little while."
+            } else if !links.is_empty() {
+                "Fido is reading the link. This can take a little while."
+            } else {
+                "Fido is thinking. This can take a little while."
+            });
         }
         let (tx, rx) = mpsc::channel();
         *self.thoughts.borrow_mut() = Some(rx);
         let id = id.to_owned();
         std::thread::spawn(move || {
-            let lookups = if requests.is_empty() { Vec::new() } else { lookups::run(&requests, &ask_text, &sites) };
+            let mut lookups: Vec<fido_core::lookup::Lookup> = links.iter().map(|l| lookups::link(l)).collect();
+            if !requests.is_empty() {
+                lookups.extend(lookups::run(&requests, &ask_text, &sites));
+            }
             // A Bible verse is read out as it is: no waiting for the brain.
             let result = match fido_core::lookup::direct_answer(&lookups) {
                 Some(note) => Ok(note),

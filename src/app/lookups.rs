@@ -88,6 +88,23 @@ pub fn bible(question: &str, rule: &SiteRule) -> Lookup {
     l
 }
 
+/// Reads a page the user linked, so Fido can talk about it. YouTube says a video's title and channel directly.
+pub fn link(link: &str) -> Lookup {
+    let address = fido_core::connect::link_address(link);
+    let mut l = Lookup { question: address.clone(), site: Some(lookup::site_of(&address)), url: Some(address.clone()), linked: true, ..Lookup::default() };
+    if let Some(info) = lookup::youtube_info_url(&address)
+        && let Ok(json) = net::get(&info)
+        && lookup::fill_youtube(&mut l, &json)
+    {
+        return l;
+    }
+    match net::get_page(&address) {
+        Ok(html) => lookup::fill_linked(&mut l, &html),
+        Err(e) => l.problem = Some(e),
+    }
+    l
+}
+
 /// Every look-up for these questions, at once. `ask_text` is what the user wrote, which may name a site.
 pub fn run(questions: &[String], ask_text: &str, sites: &[SiteRule]) -> Vec<Lookup> {
     let (tx, rx) = mpsc::channel();

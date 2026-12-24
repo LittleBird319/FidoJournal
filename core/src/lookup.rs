@@ -22,6 +22,8 @@ pub struct Lookup {
     /// None means Wikipedia.
     pub site: Option<String>,
     pub problem: Option<String>,
+    /// A page the user linked in the entry, read so Fido can talk about it (not a question to answer).
+    pub linked: bool,
 }
 
 const SMALL: [&str; 23] = ["why", "how", "what", "who", "does", "did", "is", "are", "can", "the", "a", "an", "do", "if", "whether", "of", "to", "in", "on", "my", "me", "i", "about"];
@@ -252,6 +254,52 @@ pub fn title_of(html: &str) -> Option<String> {
     T.captures(html).map(|c| plain(&c[1])).filter(|t| !t.is_empty())
 }
 
+/// A page's own short description (og:description or the description meta tag).
+pub fn description_of(html: &str) -> Option<String> {
+    static D: LazyLock<Regex> = LazyLock::new(|| {
+        ci_dot(r#"<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:description|description|twitter:description)["'][^>]*?content\s*=\s*["']([^"']*)["']|<meta\b[^>]*content\s*=\s*["']([^"']*)["'][^>]*(?:property|name)\s*=\s*["'](?:og:description|description)["']"#)
+    });
+    D.captures_iter(html).filter_map(|c| c.get(1).or_else(|| c.get(2)).map(|m| plain(m.as_str()))).find(|d| d.chars().count() >= 10)
+}
+
+/// The site's name for a link, like youtube.com.
+pub fn site_of(link: &str) -> String {
+    host_of(link).map(|h| h.trim_start_matches("www.").trim_start_matches("m.").to_owned()).unwrap_or_else(|| "the web".into())
+}
+
+/// For a YouTube link, the address that tells a video's title and channel without the page itself.
+pub fn youtube_info_url(link: &str) -> Option<String> {
+    let site = site_of(link);
+    (site == "youtube.com" || site == "youtu.be" || site == "music.youtube.com").then(|| format!("https://www.youtube.com/oembed?format=json&url={}", escape(link)))
+}
+
+/// Fills a linked page's look-up from its HTML: its title, and its words or, failing that, its description.
+pub fn fill_linked(l: &mut Lookup, html: &str) {
+    let title = title_of(html);
+    let text = page_text(html);
+    let text = if text.chars().count() >= 80 { Some(text) } else { description_of(html).or_else(|| (text.chars().count() >= 20).then_some(text)) };
+    match (title, text) {
+        (None, None) => l.problem = Some("the page had nothing Fido could read".into()),
+        (t, x) => {
+            l.title = t.clone();
+            l.extract = Some(x.unwrap_or_else(|| format!("The page's title is {}.", t.unwrap_or_default())));
+        }
+    }
+}
+
+/// Fills a YouTube link's look-up from YouTube's video information.
+pub fn fill_youtube(l: &mut Lookup, json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return false };
+    let Some(title) = v["title"].as_str().map(str::trim).filter(|t| !t.is_empty()) else { return false };
+    let channel = v["author_name"].as_str().map(str::trim).filter(|t| !t.is_empty());
+    l.title = Some(title.to_owned());
+    l.extract = Some(match channel {
+        Some(c) => format!("A YouTube video called \"{title}\", from the channel {c}."),
+        None => format!("A YouTube video called \"{title}\"."),
+    });
+    true
+}
+
 /// The readable words on a web page.
 pub fn page_text(html: &str) -> String {
     static JUNK: LazyLock<Regex> = LazyLock::new(|| ci_dot(r"<(script|style|nav|header|footer|svg|noscript|form|aside)\b.*?</(script|style|nav|header|footer|svg|noscript|form|aside)>"));
@@ -390,6 +438,7 @@ pub fn direct_answer(lookups: &[Lookup]) -> Option<crate::model::FidoNote> {
 pub fn sources(lookups: &[Lookup]) -> Vec<String> {
     lookups
         .iter()
+        .filter(|l| !l.linked)
         .filter_map(|l| {
             let url = l.url.as_ref()?;
             Some(format!("{}, {}: {url}", l.site.as_deref().unwrap_or("Wikipedia"), l.title.as_deref().unwrap_or("")))
@@ -400,6 +449,19 @@ pub fn sources(lookups: &[Lookup]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linked_pages() {
+        let mut l = Lookup::default();
+        fill_linked(&mut l, r#"<html><head><title>Best Dog Beds of 2026</title><meta name="description" content="We tested twenty dog beds for comfort."></head><body><div>Buy</div></body></html>"#);
+        assert_eq!(l.title.as_deref(), Some("Best Dog Beds of 2026"));
+        assert_eq!(l.extract.as_deref(), Some("We tested twenty dog beds for comfort."));
+        assert!(youtube_info_url("https://youtu.be/abc").is_some() && youtube_info_url("https://www.amazon.com/x").is_none());
+        let mut y = Lookup::default();
+        assert!(fill_youtube(&mut y, r#"{"title":"Puppy learns stairs","author_name":"Dog Tales"}"#));
+        assert_eq!(y.extract.as_deref(), Some("A YouTube video called \"Puppy learns stairs\", from the channel Dog Tales."));
+        assert_eq!(site_of("https://www.amazon.com/dp/1"), "amazon.com");
+    }
 
     #[test]
     fn sites_and_verses() {

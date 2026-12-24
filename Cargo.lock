@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "fido"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -433,6 +433,7 @@ dependencies = [
  "image",
  "prismer",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "shipfitter",
