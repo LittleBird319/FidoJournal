@@ -281,3 +281,30 @@ mod tests {
         assert_eq!(try_partial("July 4, 2019"), Partial::None);
     }
 }
+
+/// Whether a day from another year counts as "on this day": the same month and day, and in a year with
+/// no February 29, entries from a February 29 come up on February 28.
+pub fn same_day_of_year(day: NaiveDate, today: NaiveDate) -> bool {
+    if day.month() == today.month() && day.day() == today.day() {
+        return true;
+    }
+    let leap = NaiveDate::from_ymd_opt(today.year(), 2, 29).is_some();
+    !leap && today.month() == 2 && today.day() == 28 && day.month() == 2 && day.day() == 29
+}
+
+#[cfg(test)]
+mod on_this_day_tests {
+    use super::*;
+    fn d(y: i32, m: u32, dd: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, dd).unwrap()
+    }
+    #[test]
+    fn same_day() {
+        assert!(same_day_of_year(d(2020, 12, 25), d(2026, 12, 25)));
+        assert!(!same_day_of_year(d(2020, 12, 24), d(2026, 12, 25)));
+        assert!(same_day_of_year(d(2024, 2, 29), d(2026, 2, 28)), "a leap day shows on the 28th");
+        assert!(!same_day_of_year(d(2024, 2, 29), d(2028, 2, 28)), "in a leap year it waits for the 29th");
+        assert!(same_day_of_year(d(2024, 2, 29), d(2028, 2, 29)));
+        assert!(same_day_of_year(d(2023, 2, 28), d(2026, 2, 28)));
+    }
+}

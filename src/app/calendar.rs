@@ -388,6 +388,8 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
     let dialog = Dialog::builder(parent, "Calendar").build();
     let form = Form::new(dialog);
     let list = form.labeled_above("&Events:", true, |p| ListBox::builder(p).with_size(Size::new(720, 300)).build());
+    let full = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let show_full = crate::dialogs::reading_under(&form, list, full.clone());
     let past = form.add(|p| CheckBox::builder(p).with_label("Show &past events").build());
     let row = BoxSizer::builder(Orientation::Horizontal).build();
     const NEW: i32 = ID_HIGHEST + 51;
@@ -430,17 +432,19 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
         list.clear();
         {
             let d = cal.data.borrow();
-            for (id, t) in &shown {
-                if let Some(e) = d.event(id) {
-                    list.append(&calendar::line(e, *t));
-                }
+            // Each line belongs to the event at the same place in `shown`, so the list and the choices stay in step.
+            let lines: Vec<String> = shown.iter().map(|(id, t)| d.event(id).map(|e| calendar::line(e, *t)).unwrap_or_default()).collect();
+            for l in &lines {
+                list.append(l);
             }
+            *full.borrow_mut() = lines.iter().map(|l| l.replace(". ", ".\r\n")).collect();
         }
         if shown.is_empty() {
             list.append(if past.get_value() { "No past events" } else { "No events coming up. Press Control N to add one." });
         }
         let at = select.as_ref().and_then(|s| shown.iter().position(|(id, _)| id == s)).unwrap_or(0);
         list.set_selection(at as u32, true);
+        show_full();
         list.set_focus();
         let action = dialog.show_modal();
         let chosen = list.get_selection().and_then(|i| shown.get(i as usize)).map(|x| x.0.clone());

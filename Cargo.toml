@@ -3,7 +3,7 @@ members = ["core"]
 
 [package]
 name = "fido"
-version = "4.0.1"
+version = "4.0.2"
 edition = "2024"
 description = "Fido, a private journal"
 

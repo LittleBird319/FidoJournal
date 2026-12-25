@@ -27,4 +27,4 @@ Press F1 in Fido for every keyboard shortcut.
 
 ## Building
 
-`./build.sh 4.0.1` builds Fido.exe for Windows from Linux with MinGW, runs the core's tests, fetches the speech engine (whisper.cpp) and builds the installer with NSIS.
+`./build.sh 4.0.2` builds Fido.exe for Windows from Linux with MinGW, runs the core's tests, fetches the speech engine (whisper.cpp) and builds the installer with NSIS.

@@ -188,12 +188,30 @@ pub fn first_run(parent: &dyn WxWidget, settings: &mut AppSettings) -> Option<Op
 }
 
 /// Shows entries to choose from, or with a search box, finds words. Returns the ID of the entry chosen.
+/// A read-only box under a list that shows, in full, what the list is on. A long list line can be cut
+/// off when the screen reader reads it as one item; Tab (or Alt R) to this box reads all of it.
+/// Call the returned function after filling or moving the list in code (that doesn't count as moving).
+pub fn reading_under(form: &Form<Dialog>, list: ListBox, texts: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> impl Fn() + Clone + 'static {
+    let reading = form.labeled_above("&Reading:", true, |p| {
+        TextCtrl::builder(p).with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly).with_size(Size::new(700, 160)).build()
+    });
+    let update = move || {
+        let i = list.get_selection().map(|i| i as usize);
+        reading.set_value(i.and_then(|i| texts.borrow().get(i).cloned()).as_deref().unwrap_or(""));
+    };
+    let u = update.clone();
+    list.on_selection_changed(move |_| u());
+    update
+}
+
 pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: Option<Vec<&Entry>>) -> Option<String> {
     let dialog = Dialog::builder(parent, title).build();
     let form = Form::new(dialog);
     let searching = given.is_none();
     let words = searching.then(|| form.labeled("&Words to find:", |p| TextCtrl::builder(p).with_style(TextCtrlStyle::ProcessEnter).build()));
     let results = form.labeled_above("&Entries:", true, |p| ListBox::builder(p).with_size(Size::new(700, 300)).build());
+    let full = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let show_full = reading_under(&form, results, full.clone());
     let (ok, cancel) = build_ok_cancel_buttons(&dialog, "&Go to it");
     cancel.set_label("Close");
     add_ok_cancel_footer(form.sizer(), ok, cancel);
@@ -203,6 +221,8 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
     let ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let fill = {
         let ids = ids.clone();
+        let full = full.clone();
+        let show_full = show_full.clone();
         move |list: &[&Entry]| {
             results.clear();
             for e in list {
@@ -213,6 +233,8 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
             }
             results.set_selection(0, true);
             *ids.borrow_mut() = list.iter().map(|e| e.id.clone()).collect();
+            *full.borrow_mut() = list.iter().map(|e| view::full_text(e, journal)).collect();
+            show_full();
         }
     };
     if let Some(list) = &given {
@@ -228,6 +250,7 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
         words.set_focus();
         let journal_ptr = journal as *const Journal;
         let ids2 = ids.clone();
+        let (full2, show_full2) = (full.clone(), show_full.clone());
         words.on_text_enter(move |_| {
             // SAFETY: the dialog is modal, so the journal outlives every event it handles.
             let journal = unsafe { &*journal_ptr };
@@ -241,6 +264,8 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
             }
             results.set_selection(0, true);
             *ids2.borrow_mut() = found.iter().map(|e| e.id.clone()).collect();
+            *full2.borrow_mut() = found.iter().map(|e| view::full_text(e, journal)).collect();
+            show_full2();
             if found.is_empty() {
                 speech::say("No entries found.");
             } else {

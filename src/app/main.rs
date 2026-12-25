@@ -1246,7 +1246,7 @@ impl App {
             .borrow()
             .entries
             .iter()
-            .filter(|e| e.when.month() == today.month() && e.when.day() == today.day() && e.when.year() != today.year())
+            .filter(|e| e.when.year() != today.year() && fido_core::datetext::same_day_of_year(e.when.date(), today))
             .cloned()
             .collect();
         let title = format!("On this day: {}", datetext::month_day(today.month(), today.day()));

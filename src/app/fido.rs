@@ -106,6 +106,8 @@ pub fn conversation(parent: &dyn WxWidget, notes: &[FidoNote], dictionary: &[Str
     let dialog = Dialog::builder(parent, "Your conversation with Fido").build();
     let form = Form::new(dialog);
     let list = form.labeled_above("&Messages, oldest first:", true, |p| ListBox::builder(p).with_size(Size::new(720, 320)).build());
+    let full = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let show_full = crate::dialogs::reading_under(&form, list, full.clone());
     let row = BoxSizer::builder(Orientation::Horizontal).build();
     const EDIT: i32 = ID_HIGHEST + 11;
     const DELETE: i32 = ID_HIGHEST + 12;
@@ -156,6 +158,8 @@ pub fn conversation(parent: &dyn WxWidget, notes: &[FidoNote], dictionary: &[Str
             list.append("Nothing has been said under this entry.");
         }
         list.set_selection(select.min(list.get_count().saturating_sub(1) as usize) as u32, true);
+        *full.borrow_mut() = notes.iter().map(|n| format!("{}:\r\n{}", view::heading(n), view::note_text(n))).collect();
+        show_full();
         list.set_focus();
         let action = dialog.show_modal();
         if action != EDIT && action != DELETE {

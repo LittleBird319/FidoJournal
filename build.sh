@@ -4,7 +4,7 @@
 # MinGW-w64 (x86_64-w64-mingw32-gcc and g++), NSIS (makensis), curl, unzip and sha256sum.
 set -e
 cd "$(dirname "$0")"
-VERSION=${1:-4.0.1}
+VERSION=${1:-4.0.2}
 mkdir -p tools build/speech out
 
 # The speech engine (whisper.cpp, MIT license), fetched once and checked against its known fingerprint.
