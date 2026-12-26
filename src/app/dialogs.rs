@@ -189,18 +189,35 @@ pub fn first_run(parent: &dyn WxWidget, settings: &mut AppSettings) -> Option<Op
 
 /// Shows entries to choose from, or with a search box, finds words. Returns the ID of the entry chosen.
 /// A read-only box under a list that shows, in full, what the list is on. A long list line can be cut
-/// off when the screen reader reads it as one item; Tab (or Alt R) to this box reads all of it.
+/// off when the screen reader reads it as one item, so arrowing to an item also says all of it, and
+/// Tab (or Alt R) to this box reads it again at your own pace.
 /// Call the returned function after filling or moving the list in code (that doesn't count as moving).
 pub fn reading_under(form: &Form<Dialog>, list: ListBox, texts: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> impl Fn() + Clone + 'static {
     let reading = form.labeled_above("&Reading:", true, |p| {
         TextCtrl::builder(p).with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly).with_size(Size::new(700, 160)).build()
     });
-    let update = move || {
-        let i = list.get_selection().map(|i| i as usize);
-        reading.set_value(i.and_then(|i| texts.borrow().get(i).cloned()).as_deref().unwrap_or(""));
+    let current = {
+        let texts = texts.clone();
+        move || list.get_selection().and_then(|i| texts.borrow().get(i as usize).cloned()).unwrap_or_default()
     };
+    let update = {
+        let current = current.clone();
+        move || reading.set_value(&current())
+    };
+    // Arrowing to an item reads all of it, a moment after the screen reader starts on the list line,
+    // so it isn't cut off. Arrowing on before it's done cuts it off for the next one.
+    let read_soon = std::rc::Rc::new(wxdragon::timer::Timer::new(&list));
+    read_soon.on_tick(move |_| {
+        let text = current();
+        if !text.is_empty() {
+            speech::say(&text.replace("\r\n", " "));
+        }
+    });
     let u = update.clone();
-    list.on_selection_changed(move |_| u());
+    list.on_selection_changed(move |_| {
+        u();
+        read_soon.start(300, true);
+    });
     update
 }
 

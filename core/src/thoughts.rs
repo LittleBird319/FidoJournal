@@ -274,6 +274,97 @@ pub fn recent(j: &Journal, skip: &Entry, now: NaiveDateTime, count: usize) -> St
     said.iter().map(|n| format!("- {}: {}", datetext::date(n.when), clip(&n.text, 300))).collect::<Vec<_>>().join("\n")
 }
 
+/// Words that are capitalized but aren't anyone's name.
+static NOT_NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    [
+        "i", "i'm", "i've", "i'd", "i'll", "you", "your", "you're", "fido", "the", "a", "an", "and", "but", "or", "so", "if", "when", "what", "who",
+        "how", "why", "where", "things", "people", "pets", "enjoy", "days", "gone", "well", "hasn't", "worked", "out", "been", "mind", "lately",
+        "not", "sure", "about", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march",
+        "april", "may", "june", "july", "august", "september", "october", "november", "december", "christmas", "easter", "thanksgiving",
+        "god", "jesus", "mom", "dad", "tv", "ok", "okay", "yes", "no", "she", "he", "they", "her", "his", "their", "it", "this", "that",
+        "there", "here", "on", "in", "at", "with", "for", "to", "of", "from", "as", "my", "we", "our", "us", "one", "also", "after", "before",
+    ]
+    .into_iter()
+    .collect()
+});
+
+/// Pet words: a line about a pet only comes along when the entry is about one.
+static PET: LazyLock<Regex> =
+    LazyLock::new(|| ci(r"\b(dog|dogs|doggy|doggie|pup|puppy|puppies|labradoodle|cat|cats|kitten|kitty|pet|pets|vet|groomer|walks?|leash)\b"));
+
+static SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^.!?\n]+[.!?]*").expect("valid"));
+static CAPITAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\p{Lu}[\p{L}']+").expect("valid"));
+
+/// Keeps only the parts of Fido's background about the user that bear on what's being talked about: a
+/// sentence that names a person or pet (or talks about pets) this entry and conversation don't mention is
+/// left out, so the brain can't bring them in. The small brains don't reliably follow "don't bring this up".
+pub fn trim_background(background: &str, talk: &str) -> String {
+    let talk_lower = talk.to_lowercase();
+    let talk_has_pets = PET.is_match(talk);
+    // Names are the capitalized words that turn up in the middle of a sentence somewhere (so "Lately" at
+    // the start of one isn't taken for a name, but "Biscuit" is, even where he starts a sentence).
+    let mut known_names: HashSet<String> = HashSet::new();
+    for m in SENTENCE.find_iter(background) {
+        let words: Vec<&str> = CAPITAL.find_iter(m.as_str().trim_start_matches(|c: char| c == '-' || c.is_whitespace())).map(|w| w.as_str()).collect();
+        let first = m.as_str().trim_start_matches(|c: char| c == '-' || c.is_whitespace()).split_whitespace().next().unwrap_or("");
+        for w in words {
+            let key = w.to_lowercase().trim_end_matches("'s").to_owned();
+            if w != first && !NOT_NAMES.contains(key.as_str()) {
+                known_names.insert(key);
+            }
+        }
+    }
+    // Pet names: names in a sentence about a pet. An entry about "the dog" brings its name along.
+    let mut pet_names: HashSet<String> = HashSet::new();
+    for m in SENTENCE.find_iter(background).filter(|m| PET.is_match(m.as_str())) {
+        for w in CAPITAL.find_iter(m.as_str()) {
+            let key = w.as_str().to_lowercase().trim_end_matches("'s").to_owned();
+            if known_names.contains(&key) {
+                pet_names.insert(key);
+            }
+        }
+    }
+    let mut out = String::new();
+    for line in background.lines() {
+        let mut kept = String::new();
+        for m in SENTENCE.find_iter(line) {
+            let sentence = m.as_str();
+            let names: Vec<String> = CAPITAL
+                .find_iter(sentence)
+                .map(|w| w.as_str().to_lowercase().trim_end_matches("'s").to_owned())
+                .filter(|w| known_names.contains(w))
+                .collect();
+            let off_topic = names.iter().any(|n| !talk_lower.contains(n.as_str()) && !(talk_has_pets && pet_names.contains(n)))
+                || (!talk_has_pets && PET.is_match(sentence));
+            if !off_topic {
+                kept.push_str(sentence);
+            }
+        }
+        // A heading or a dated line with nothing left after it isn't worth keeping.
+        let k = kept.trim();
+        let label_only = k.ends_with(':') || k.chars().filter(|c| c.is_alphabetic()).count() < 12;
+        if !k.is_empty() && !label_only {
+            out.push_str(if line.trim_start().starts_with('-') && !k.starts_with('-') { "- " } else { "" });
+            out.push_str(k);
+            out.push('\n');
+        } else if line.trim_end().ends_with(':') && !line.trim_start().starts_with('-') {
+            out.push_str(line.trim());
+            out.push('\n');
+        }
+    }
+    // Drop a section heading left with nothing under it.
+    let lines: Vec<&str> = out.lines().collect();
+    let mut tidy = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let heading = l.ends_with(':') && !l.starts_with('-');
+        if heading && lines.get(i + 1).is_none_or(|n| n.ends_with(':') && !n.starts_with('-')) {
+            continue;
+        }
+        tidy.push(*l);
+    }
+    tidy.join("\n")
+}
+
 /// A chat message for the brain: "system", "user" or "assistant", and what it says.
 pub type Message = (String, String);
 
@@ -287,6 +378,16 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
     // Answering a reply, earlier entries only pull Fido back to old subjects.
     let related: &[Related] = if replying || looking_up { &[] } else { related };
     let known = if looking_up { "" } else { known };
+    // What's being talked about: only people and pets in it come along from the background.
+    let mut talk = format!("{} {} {}", entry.text, entry.doing_text(), entry.tags.join(" "));
+    for n in &t {
+        talk.push(' ');
+        talk.push_str(&n.text);
+    }
+    let known = trim_background(known, &talk);
+    let recent = trim_background(recent, &talk);
+    let (known, recent) = (known.as_str(), recent.as_str());
+    let linked_page = lookups.iter().any(|l| l.linked && l.extract.is_some());
     let mut sb = format!("Today is {}.\n\n", datetext::date(now));
     if !known.trim().is_empty() {
         sb.push_str("Background about the user, from their whole diary. Use it only to understand them; don't bring up any person, pet, place or subject from it unless this entry or this conversation is about it:\n");
@@ -392,7 +493,13 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
         system.push_str(&format!(" The user's name is {}.", user_name.trim()));
     }
     if looking_up || !replying {
-        sb.push_str(if looking_up { "Answer what they asked from the found text, in two to four sentences. Reply as Fido." } else { "What do you think? Reply as Fido." });
+        sb.push_str(if looking_up {
+            "Answer what they asked from the found text, in two to four sentences. Reply as Fido."
+        } else if linked_page {
+            "What do you think? The user shared that link to show you: say something about the page, by its title, along with the entry. Reply as Fido."
+        } else {
+            "What do you think? Reply as Fido."
+        });
         return vec![("system".into(), system), ("user".into(), sb)];
     }
     // A reply: the conversation is a real back-and-forth, so the brain sees who said what.
@@ -410,7 +517,11 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
         if n.from_user {
             let mut said = if pending.is_empty() { text } else { format!("{pending}\n{text}") };
             if last {
-                said.push_str("\n\n(Answer this message as Fido, with something new. Don't repeat what you said before.)");
+                said.push_str(if linked_page {
+                    "\n\n(Answer this message as Fido, with something new. The page they linked is given above: use what it says. Don't repeat what you said before.)"
+                } else {
+                    "\n\n(Answer this message as Fido, with something new. Don't repeat what you said before.)"
+                });
             }
             msgs.push(("user".into(), said));
             pending = String::new();
@@ -501,13 +612,29 @@ mod tests {
         let mut j = Journal::default();
         let e = entry("Bayley and Liv Morgan had a great match on Raw.", 3, &["wrestling"]);
         j.entries.push(e.clone());
-        let msgs = prompt(&e, &[], &[], at(3), "The user's dog is a big part of her life.", "", "Jodie");
+        let msgs = prompt(&e, &[], &[], at(3), "The user's dog is a big part of her life. She loves watching wrestling every week.", "", "Jodie");
         assert_eq!(msgs.len(), 2);
         assert!(msgs[0].1.contains("Never call someone the user's friend or family"));
         assert!(msgs[0].1.contains("Don't bring up people, pets"));
         assert!(msgs[0].1.ends_with("The user's name is Jodie."));
         assert!(msgs[1].1.contains("Tags (what this entry is about): wrestling"));
         assert!(msgs[1].1.contains("Use it only to understand them"));
+        assert!(msgs[1].1.contains("watching wrestling") && !msgs[1].1.contains("dog"), "the dog isn't in a wrestling entry's background");
+    }
+
+    #[test]
+    fn a_linked_page_is_talked_about() {
+        let e = entry("Look at this, I want one! https://example.com/beds", 3, &[]);
+        let page = Lookup {
+            linked: true,
+            site: Some("example.com".into()),
+            title: Some("Best Dog Beds of 2026".into()),
+            extract: Some("We tested twenty dog beds for comfort.".into()),
+            ..Lookup::default()
+        };
+        let msgs = prompt(&e, &[], &[page], at(3), "", "", "");
+        assert!(msgs[1].1.contains("called \"Best Dog Beds of 2026\". What that page says: We tested twenty dog beds"));
+        assert!(msgs[1].1.ends_with("say something about the page, by its title, along with the entry. Reply as Fido."));
     }
 
     #[test]
@@ -534,5 +661,34 @@ mod tests {
     #[test]
     fn tidies_replies() {
         assert_eq!(note("\"Fido: **Great** news!\n- It was fun.\"", &[]).text, "Great news! It was fun.");
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::trim_background;
+
+    const NOTES: &str = "People and pets. Biscuit is your labradoodle, and you walk him every morning. Sam is your husband. Maya, your daughter, is fourteen.\nWhat you enjoy. You love audio games and you've been building apps. You watch wrestling with Sam.\nWhat the user told you directly:\n- December 20, 2026: Biscuit got into the trash again.\n- December 21, 2026: I'm proud of Money Grove.";
+
+    #[test]
+    fn leaves_out_who_and_what_isnt_talked_about() {
+        let b = trim_background(NOTES, "I ordered a package from Package Hero. Where is it?");
+        assert!(!b.contains("Biscuit") && !b.contains("labradoodle"), "{b}");
+        assert!(!b.contains("Sam") && !b.contains("Maya"), "{b}");
+        assert!(b.contains("audio games"), "what isn't about anyone stays: {b}");
+        assert!(!b.contains("Money Grove"), "a project this entry isn't about stays out too: {b}");
+        assert!(!b.contains("trash"), "{b}");
+    }
+
+    #[test]
+    fn keeps_who_is_talked_about() {
+        let b = trim_background(NOTES, "Took Biscuit to the groomer today.");
+        assert!(b.contains("Biscuit is your labradoodle") && b.contains("trash"), "{b}");
+        assert!(!b.contains("Maya"), "{b}");
+        let b = trim_background(NOTES, "Sam and I watched wrestling.");
+        assert!(b.contains("Sam is your husband") && b.contains("wrestling with Sam") && !b.contains("Biscuit"), "{b}");
+        let b = trim_background(NOTES, "Walked the dog in the snow.");
+        assert!(b.contains("walk him") && b.contains("trash"), "an entry about the dog brings the dog lines along: {b}");
+        assert!(!b.contains("Maya"), "{b}");
     }
 }

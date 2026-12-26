@@ -1435,12 +1435,13 @@ impl App {
         // and even if his thoughts after saving are off.
         let requests = if look_up_off { Vec::new() } else { thoughts::requests(&ask_text) };
         let asked = asked || (!requests.is_empty() && brain::ready(&setting));
-        // Links in the entry are read when you ask what Fido thinks (or in a reply, a link you give, or the
-        // entry's when you ask about it), so he can talk about the page. Never on his own.
+        // Links in the entry are read when Fido thinks about it, after you save or when you ask (in a reply,
+        // a link you give, or the entry's when you ask about it), so he can talk about the page. Not when
+        // looking things up is off in Settings.
         static ABOUT_LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
             regex::RegexBuilder::new(r"\b(link|links|video|page|article|site|website|post|listing|product|recipe|story)\b").case_insensitive(true).build().expect("valid")
         });
-        let links: Vec<String> = if look_up_off || !asked {
+        let links: Vec<String> = if look_up_off {
             Vec::new()
         } else {
             let mut l = fido_core::connect::links_in(&ask_text);
@@ -1451,7 +1452,7 @@ impl App {
             l
         };
         // He doesn't add a second thought on his own while his last one hasn't been answered.
-        if !asked && (last.is_some() && !replying || offer_off || !brain::ready(&setting) || entry.text.chars().count() < 60) {
+        if !asked && (last.is_some() && !replying || offer_off || !brain::ready(&setting) || entry.text.chars().count() < 60 && links.is_empty()) {
             return;
         }
         if self.thinking.get() {
@@ -1481,7 +1482,7 @@ impl App {
         let (related, known, recent) = {
             let j = self.journal.borrow();
             let related = thoughts::relevant(&j, &entry, 6);
-            if !asked && !thoughts::worth_offering(&related, &requests) {
+            if !asked && links.is_empty() && !thoughts::worth_offering(&related, &requests) {
                 return;
             }
             let scored: Vec<(Entry, f64)> = related.iter().map(|r| (r.entry.clone(), r.score)).collect();
