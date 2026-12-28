@@ -1,0 +1,35 @@
+name: Start Fido on Windows
+on:
+  push:
+    branches: ['smoke/**']
+jobs:
+  smoke:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['4.0.3', '4.0.4', '4.0.5']
+    steps:
+      - name: Get the installer
+        shell: pwsh
+        run: |
+          $v = '${{ matrix.version }}'
+          if ($v -eq '4.0.3' -or $v -eq '4.0.4') {
+            Invoke-WebRequest "https://github.com/LittleBird319/FidoJournal/releases/download/v$v/FidoJournal-Setup-$v.exe" -OutFile setup.exe
+          } else {
+            Invoke-WebRequest "https://raw.githubusercontent.com/LittleBird319/FidoJournal/installers/$v/FidoJournal-Setup-$v.exe" -OutFile setup.exe
+          }
+          Start-Process .\setup.exe -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Fido.exe | Select-Object -ExpandProperty FullName
+      - name: Start it
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter Fido.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          "Fido at: $exe"
+          $env:RUST_BACKTRACE = '1'
+          $p = Start-Process $exe -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+          Start-Sleep 25
+          if ($p.HasExited) { "EXITED with code $($p.ExitCode) (0x{0:X})" -f $p.ExitCode } else { "STILL RUNNING after 25 seconds"; Stop-Process $p -Force }
+          "--- stderr"; Get-Content err.txt -ErrorAction SilentlyContinue
+          "--- crash events"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Fido' } | ForEach-Object { $_.Message } | Select-Object -First 3
