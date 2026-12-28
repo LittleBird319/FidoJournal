@@ -489,9 +489,38 @@ impl App {
 
     /// Writes the summary of today now, instead of waiting for the summary time.
     pub fn summarize_today(&self) {
+        self.summarize_day(Local::now().date_naive());
+    }
+
+    /// Writes (or writes again) the summary of a day the user types, such as one Fido got wrong.
+    pub fn summarize_other_day(&self) {
         let today = Local::now().date_naive();
-        if learn::day_entries(&self.journal.borrow(), today).is_empty() {
-            speech_say("You haven't written anything today, so there's nothing to summarize yet.");
+        let mut asked = "Which day? Type a date like December 22, or yesterday.".to_owned();
+        let day = loop {
+            let Some(typed) = wx_utils::prompt_text(&self.frame, &asked, "Summary of another day") else { return };
+            let typed = typed.trim().to_lowercase();
+            let day = match typed.as_str() {
+                "today" => Some(today),
+                "yesterday" => today.pred_opt(),
+                _ => fido_core::datetext::try_date(&typed, today),
+            };
+            match day {
+                Some(d) if d > today => asked = "That day hasn't come yet. Type a date like December 22, or yesterday.".into(),
+                Some(d) => break d,
+                None => asked = "Fido couldn't read that date. Type a date like December 22, or yesterday.".into(),
+            }
+        };
+        self.summarize_day(day);
+    }
+
+    fn summarize_day(&self, day: NaiveDate) {
+        let today = Local::now().date_naive();
+        if learn::day_entries(&self.journal.borrow(), day).is_empty() {
+            if day == today {
+                speech_say("You haven't written anything today, so there's nothing to summarize yet.");
+            } else {
+                speech_say(&format!("You didn't write anything on {}, so there's nothing to summarize.", fido_core::datetext::date_only(day)));
+            }
             return;
         }
         let Some(setting) = crate::fido::ensure(&self.frame, &self.brain_setting()) else { return };
@@ -499,16 +528,18 @@ impl App {
             self.settings.borrow_mut().brain_model = Some(setting);
             storage::save_settings(&self.settings.borrow());
         }
-        if learn::has_summary(&self.journal.borrow(), today)
-            && !dialogs::yes_no(&self.frame, "Fido already wrote a summary of today. Write it again, in its place?")
+        let which = if day == today { "today".to_owned() } else { fido_core::datetext::date_only(day) };
+        if learn::has_summary(&self.journal.borrow(), day)
+            && !dialogs::yes_no(&self.frame, &format!("Fido already wrote a summary of {which}. Write it again, in its place?"))
         {
             return;
         }
         // Whatever Fido is reading waits for this.
         self.pause_background();
-        self.background.asked_day.set(Some(today));
+        self.background.day_notes.borrow_mut().take();
+        self.background.asked_day.set(Some(day));
         self.background.retry_at.set(None);
-        speech_say("Fido is writing the summary of today. He'll say when it's done.");
+        speech_say(&format!("Fido is writing the summary of {which}. He'll say when it's done."));
     }
 
     fn mark_daily_done(&self, day: NaiveDate) {
