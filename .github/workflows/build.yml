@@ -16,6 +16,8 @@ jobs:
           rustup default stable
           rustup target add x86_64-pc-windows-gnu
           rustup component add rust-src
+          # winres calls plain windres when building for Windows from Linux.
+          sudo ln -sf "$(command -v x86_64-w64-mingw32-windres)" /usr/local/bin/windres
       - name: Build
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
