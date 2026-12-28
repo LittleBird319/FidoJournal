@@ -26,6 +26,8 @@ pub enum Piece {
     Chunk { ids: Vec<String>, from: NaiveDateTime, to: NaiveDateTime, chars: usize },
     Condense(Vec<usize>),
     Summary,
+    /// Step one of a day's summary: its facts, one per line.
+    DayNotes(NaiveDate),
     Daily(NaiveDate),
 }
 
@@ -51,6 +53,8 @@ pub struct State {
     next_daily_check: Cell<Option<Instant>>,
     /// A day the user asked to have summarized now.
     asked_day: Cell<Option<NaiveDate>>,
+    /// A day's facts list, waiting for its summary to be written from it.
+    day_notes: RefCell<Option<(NaiveDate, String)>>,
     awake: Cell<bool>,
 }
 
@@ -108,7 +112,7 @@ impl App {
         b.learning.set(false);
         b.resume_at.set(None);
         if let Some(job) = b.job.borrow().as_ref()
-            && !matches!(job.piece, Piece::Daily(_))
+            && !matches!(job.piece, Piece::Daily(_) | Piece::DayNotes(_))
         {
             job.cancel.store(true, Ordering::Relaxed);
         }
@@ -303,14 +307,22 @@ impl App {
     fn start_piece(&self) {
         let b = &self.background;
         // A day's summary comes first (it's short); the daily check runs about once a minute.
+        // It's written in two steps: the day's facts, one per line, then the summary from them, which
+        // keeps a small brain from blending things together or telling a memory as part of the day.
         let mut piece = None;
-        if let Some(day) = b.asked_day.take() {
-            piece = Some((Piece::Daily(day), learn::daily_prompt(&self.journal.borrow(), day, &self.settings.borrow().your_name.clone().unwrap_or_default()), learn::DAILY_TOKENS));
+        let your_name = self.settings.borrow().your_name.clone().unwrap_or_default();
+        if let Some((day, notes)) = b.day_notes.borrow_mut().take() {
+            piece = Some((Piece::Daily(day), learn::daily_prompt(&self.journal.borrow(), day, &your_name, &notes), learn::DAILY_TOKENS));
+        }
+        if piece.is_none()
+            && let Some(day) = b.asked_day.take()
+        {
+            piece = Some((Piece::DayNotes(day), learn::daily_notes_prompt(&self.journal.borrow(), day, &your_name), learn::DAY_NOTES_TOKENS));
         }
         if piece.is_none() && b.next_daily_check.get().is_some_and(|t| Instant::now() >= t) {
             b.next_daily_check.set(Some(Instant::now() + Duration::from_secs(60)));
             if let Some(day) = self.daily_due() {
-                piece = Some((Piece::Daily(day), learn::daily_prompt(&self.journal.borrow(), day, &self.settings.borrow().your_name.clone().unwrap_or_default()), learn::DAILY_TOKENS));
+                piece = Some((Piece::DayNotes(day), learn::daily_notes_prompt(&self.journal.borrow(), day, &your_name), learn::DAY_NOTES_TOKENS));
             }
         }
         if piece.is_none() && b.learning.get() {
@@ -353,6 +365,10 @@ impl App {
             Ok((reply, _)) => reply,
             Err(e) => {
                 if cancelled || e == "cancelled" {
+                    // A day's summary that was paused starts again from its first step.
+                    if let Piece::Daily(day) | Piece::DayNotes(day) = piece {
+                        b.asked_day.set(Some(day));
+                    }
                     return; // paused for a thought, or stopped: picked up again later
                 }
                 // Often the computer slept, or the brain stopped: wait a little and try again.
@@ -364,7 +380,7 @@ impl App {
                 }
                 b.failures.set(0);
                 b.retry_at.set(None);
-                if matches!(piece, Piece::Daily(_)) {
+                if matches!(piece, Piece::Daily(_) | Piece::DayNotes(_)) {
                     self.mark_daily_done(piece_day(&piece));
                     speech_say(&format!("Fido couldn't write the summary of your day. {e}"));
                 } else {
@@ -377,6 +393,10 @@ impl App {
         b.failures.set(0);
         b.retry_at.set(None);
         match piece {
+            Piece::DayNotes(day) => {
+                // The summary is written from these next; with none, it's written from the entries alone.
+                *b.day_notes.borrow_mut() = Some((day, learn::tidy_day_notes(&reply)));
+            }
             Piece::Daily(day) => {
                 let text = reply.trim();
                 if !text.is_empty() {
@@ -502,7 +522,7 @@ impl App {
 
 fn piece_day(p: &Piece) -> NaiveDate {
     match p {
-        Piece::Daily(d) => *d,
+        Piece::Daily(d) | Piece::DayNotes(d) => *d,
         _ => Local::now().date_naive(),
     }
 }

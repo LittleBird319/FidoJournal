@@ -27,6 +27,8 @@ pub const SUMMARY_TOKENS: u32 = 900;
 pub const DAILY_SOURCE: &str = "fido-daily";
 pub const DAILY_TAG: &str = "Daily summary";
 pub const DAILY_TOKENS: u32 = 400;
+/// The facts list before a day's summary.
+pub const DAY_NOTES_TOKENS: u32 = 500;
 
 pub fn is_daily(e: &Entry) -> bool {
     e.source == DAILY_SOURCE
@@ -248,7 +250,10 @@ pub fn has_summary(j: &Journal, day: NaiveDate) -> bool {
     j.entries.iter().any(|e| is_daily(e) && (e.extra.get("SummaryOf").and_then(|v| v.as_str()) == Some(&key) || e.text.starts_with(&heading)))
 }
 
-pub fn daily_prompt(j: &Journal, day: NaiveDate, user_name: &str) -> Vec<Message> {
+/// The day's entries for the brain: each with its time, feeling, what they were doing and tags,
+/// and what the user said to Fido under it. Fido's own words are left out, so he can't take
+/// something he said for something that happened.
+fn day_material(j: &Journal, day: NaiveDate) -> String {
     let mut s = format!("The day: {}.\n\nThe user's diary entries that day, in order:\n", datetext::date_only(day));
     for e in day_entries(j, day) {
         let mut extra = Vec::new();
@@ -263,18 +268,54 @@ pub fn daily_prompt(j: &Journal, day: NaiveDate, user_name: &str) -> Vec<Message
             extra.push(format!("tags: {}", e.tags.join(", ")));
         }
         let extra = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join("; ")) };
-        s.push_str(&format!("- {}{extra}: {}\n", datetext::time(e.when), clip(&e.text, 3000)));
-        for n in view::thread(e) {
-            s.push_str(&format!("  {}: {}\n", if n.from_user { "The user told you" } else { "You said" }, clip(&n.text, 400)));
+        s.push_str(&format!("\nEntry at {}{extra}:\n{}\n", datetext::time(e.when), clip(&e.text, 3000)));
+        for n in view::thread(e).iter().filter(|n| n.from_user) {
+            s.push_str(&format!("Later the user added: {}\n", clip(&n.text, 400)));
         }
     }
-    s.push_str("\nNow write the summary of this day.");
+    s
+}
+
+/// What goes wrong in small brains' summaries, and the rules against it, shared by both steps.
+const DAY_RULES: &str = "You are Fido, the user's private diary. Fido is your own name: it is never the name of a person or pet in the entries, so call people and pets only by the names the entries use. \
+Keep separate happenings separate: never join two things into one because they're in the same entry, sentence or paragraph. If the entry says they happened in different rooms, places or times, keep that. \
+Keep who did what: if someone else did something, say they did it, not the user. \
+Things the user remembers, or compares with, from before this day (\"I had these with Mike once\", \"last year\", \"used to\") did not happen this day: they are memories, and must never be told as part of this day. \
+When the entry says how two things are connected (a movie based on a book, a show that's part of a series), keep that connection, and don't treat them as two separate things. \
+Don't bring in people, pets or subjects that aren't in that day's entries. Don't add reasons, lessons, morals or feelings the entries don't say, and don't guess. ";
+
+/// Step one of a day's summary: the day's facts, one per line, so they're kept straight.
+pub fn daily_notes_prompt(j: &Journal, day: NaiveDate, user_name: &str) -> Vec<Message> {
     let name = if user_name.trim().is_empty() { String::new() } else { format!(" The user's name is {}.", user_name.trim()) };
     chat(
         format!(
-            "You are Fido, the user's private diary, a warm and loyal friend, writing a short summary of one day from their diary entries. {NEVER}{NAMES}Summarize only what the entries that day say: what happened, what they did, and how they felt, in the order it happened. Don't bring in people, pets or subjects that aren't in that day's entries. Write to the user as \"you\", in the past tense, in one or two short paragraphs, about 80 to 180 words. No headings, lists, bold or symbols, no greeting, no advice and no questions.{name}"
+            "{DAY_RULES}{NEVER}{NAMES}List the facts of this day from the user's entries, in the order they happened. One fact per line, starting with a dash. Each line says who did what (and where or when, if the entry says), in plain words close to the entry's own. A memory from before this day goes on its own line, starting \"- Memory, not this day:\". A connection the entry states goes on the line of the thing it's about. Nothing else: no title, no comments.{name}"
         ),
-        s,
+        format!("{}\nNow list the facts of this day.", day_material(j, day)),
+    )
+}
+
+/// The fact lines from step one, tidied: only lines that start with a dash.
+pub fn tidy_day_notes(reply: &str) -> String {
+    reply
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('-') || l.starts_with('*') || l.starts_with('\u{2022}'))
+        .map(|l| format!("- {}", l.trim_start_matches(['-', '*', '\u{2022}']).trim()))
+        .filter(|l| l.len() > 2)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Step two: the summary, written from the fact lines, with the entries there to check against.
+pub fn daily_prompt(j: &Journal, day: NaiveDate, user_name: &str, notes: &str) -> Vec<Message> {
+    let name = if user_name.trim().is_empty() { String::new() } else { format!(" The user's name is {}.", user_name.trim()) };
+    let facts = if notes.trim().is_empty() { String::new() } else { format!("\nThe facts of this day, already checked against the entries:\n{notes}\n") };
+    chat(
+        format!(
+            "{DAY_RULES}{NEVER}{NAMES}You are writing a short summary of one day, as a warm and loyal friend. Write it from the facts list, keeping every fact exactly as it is there: don't join facts, move them to another person, or change where or when they happened. Lines marked \"Memory, not this day\" are not part of this day; leave them out, or mention them only as a memory. Write to the user as \"you\", in the past tense, in one or two short paragraphs, about 80 to 180 words. No headings, lists, bold or symbols, no greeting, no advice and no questions.{name}"
+        ),
+        format!("{}{facts}\nNow write the summary of this day.", day_material(j, day)),
     )
 }
 
@@ -337,9 +378,21 @@ mod tests {
         assert_eq!(days_due(&j, done, at(21, 23), 23 * 60).len(), 1);
         // Fido never reads his own summaries as the user's writing.
         assert_eq!(unread(&j).len(), 2);
-        let p = daily_prompt(&j, NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(), "Jodie");
-        assert!(p[1].1.contains("tags: wrestling"), "{}", p[1].1);
-        assert!(p[0].1.contains("Don't bring in people, pets"));
+        let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let n = daily_notes_prompt(&j, day, "Jodie");
+        assert!(n[1].1.contains("tags: wrestling"), "{}", n[1].1);
+        assert!(n[0].1.contains("Don't bring in people, pets"));
+        assert!(n[0].1.contains("Memory, not this day"));
+        let p = daily_prompt(&j, day, "Jodie", "- You watched Raw.");
+        assert!(p[1].1.contains("tags: wrestling") && p[1].1.contains("- You watched Raw."), "{}", p[1].1);
+        assert!(p[0].1.contains("never the name of a person or pet"));
+    }
+
+    #[test]
+    fn tidies_day_notes() {
+        let reply = "Here are the facts:\n- Chris dropped his phone.\n* Ice was spilled in the kitchen.\n\n\u{2022} Memory, not this day: quesadillas with Mike.\nThat's all.";
+        assert_eq!(tidy_day_notes(reply), "- Chris dropped his phone.\n- Ice was spilled in the kitchen.\n- Memory, not this day: quesadillas with Mike.");
+        assert_eq!(tidy_day_notes("No list here."), "");
     }
 
     #[test]
