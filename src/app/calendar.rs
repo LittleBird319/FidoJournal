@@ -5,7 +5,7 @@
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
-use chrono::{Duration, Local, NaiveDateTime, Timelike};
+use chrono::{Duration, Local, NaiveDate, NaiveDateTime, Timelike};
 use fido_core::{
     calendar::{self, CalendarData, CalendarEvent, DueReminder, remind_when, repeats},
     datetext,
@@ -319,8 +319,11 @@ pub fn event_dialog(parent: &dyn WxWidget, e: &CalendarEvent, is_new: bool, morn
         row.add(&del, 0, SizerFlag::All, 4);
     }
     let cancel = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Cancel").build();
+    cancel.on_click(move |_| dialog.end_modal(ID_CANCEL));
+    save_b.set_default();
     row.add(&cancel, 0, SizerFlag::All, 4);
     form.sizer().add_sizer(&row, 0, SizerFlag::All, 8);
+    dialog.set_escape_id(ID_CANCEL);
     dialog.set_sizer_and_fit(form.sizer(), true);
     dialog.centre();
     title.set_focus();
@@ -408,10 +411,16 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
     dialog.set_sizer_and_fit(form.sizer(), true);
     dialog.centre();
     past.on_toggled(move |_| dialog.end_modal(REFILL));
+    // When the event window closes with Enter (on Save or Cancel), Windows can hand the same Enter
+    // to this list, which opened the event again: a loop. Keys in the first moment back are ignored.
+    let back_at = Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let back = back_at.clone();
     list.on_char_hook(move |event| {
         event.skip(false);
         if let WindowEventData::Keyboard(key) = &event {
+            let fresh = back.get().elapsed() > std::time::Duration::from_millis(500);
             match (key.control_down(), key.get_key_code()) {
+                (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER | WXK_DELETE | WXK_NUMPAD_DELETE)) if !fresh => return,
                 (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER)) => return dialog.end_modal(EDIT),
                 (false, Some(WXK_DELETE | WXK_NUMPAD_DELETE)) => return dialog.end_modal(DEL),
                 (true, Some(c)) if c == 'N' as i32 => return dialog.end_modal(NEW),
@@ -446,6 +455,7 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
         list.set_selection(at as u32, true);
         show_full();
         list.set_focus();
+        back_at.set(std::time::Instant::now());
         let action = dialog.show_modal();
         let chosen = list.get_selection().and_then(|i| shown.get(i as usize)).map(|x| x.0.clone());
         match action {
@@ -466,7 +476,7 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
                         }
                         cal.save(&dialog);
                         select = Some(id);
-                        speech::say("Event saved.");
+                        speech::say("Event saved. You're back in the calendar; Escape goes back to the journal.");
                     }
                     Some(None) => {
                         cal.data.borrow_mut().events.retain(|x| x.id != id);
@@ -658,10 +668,21 @@ pub fn reminders_window(parent: &dyn WxWidget, cal: &Calendar) {
 
 /// After an entry is saved: offers any future plans in it for the calendar, one at a time.
 pub fn offer_events(parent: &dyn WxWidget, cal: &Calendar, entry_id: &str, text: &str, written: NaiveDateTime) {
-    let found = calendar::find_events(text, written, now());
+    let mut found = calendar::find_events(text, written, now());
+    // The same plan written twice in an entry is offered once.
+    let mut seen: Vec<(NaiveDate, String)> = Vec::new();
+    found.retain(|f| {
+        let key = (f.date, f.title.to_lowercase());
+        let new = !seen.contains(&key);
+        seen.push(key);
+        new
+    });
     for f in found.into_iter().take(5) {
+        // Already on the calendar: from this entry on that day (even if its name was changed when it
+        // was added, or the entry is being saved again after an edit), or the same thing on the same day.
         let already = cal.data.borrow().events.iter().any(|x| {
-            x.entry_id.as_deref() == Some(entry_id) && x.start.date() == f.date && x.title.eq_ignore_ascii_case(&f.title)
+            (x.entry_id.as_deref() == Some(entry_id) && x.start.date() == f.date)
+                || (x.start.date() == f.date && x.title.eq_ignore_ascii_case(&f.title))
         });
         if already {
             continue;
@@ -671,17 +692,20 @@ pub fn offer_events(parent: &dyn WxWidget, cal: &Calendar, entry_id: &str, text:
             Some(_) => datetext::date_and_time(f.when()),
         };
         dialogs::system_sound(dialogs::Kind::Question);
-        let choices = ["Add it", "Change it first", "Not an event"].map(String::from);
+        let choices = ["Add it", "Change it first", "Not an event", "Stop asking and go back to the journal"].map(String::from);
+        // Escape or Cancel goes straight back to the journal, without the rest of the offers.
         let Some(c) = dialogs::choose(
             parent,
             "Possible event",
             &format!("Fido found something that might be an event: {}, {when}. Add it to your calendar?", f.title),
             &choices,
         ) else {
-            continue;
+            break;
         };
-        if c == 2 {
-            continue;
+        match c {
+            2 => continue,
+            3 => break,
+            _ => {}
         }
         let mut ev = CalendarEvent {
             title: f.title.clone(),
@@ -694,7 +718,8 @@ pub fn offer_events(parent: &dyn WxWidget, cal: &Calendar, entry_id: &str, text:
         if c == 1 {
             match event_dialog(parent, &ev, true, cal.morning.get()) {
                 Some(Some(changed)) => ev = changed,
-                _ => continue,
+                // Cancel in the event window: nothing added, and back to the journal.
+                _ => break,
             }
         }
         let said = format!("Added to your calendar: {}, {}.", ev.title, ev.when_text(ev.start));

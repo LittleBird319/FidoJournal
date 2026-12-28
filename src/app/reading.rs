@@ -282,7 +282,9 @@ impl App {
             }
             Some(Err(TryRecvError::Empty)) => {}
             None => {
-                if !self.thinking.get() && !self.pictures.busy.get() && b.retry_at.get().is_none_or(|t| Instant::now() >= t) {
+                // Nothing new starts while you're writing (or any other window is open over Fido), so the
+                // brain isn't busy while an entry is being written and saved.
+                if !self.thinking.get() && !self.pictures.busy.get() && !self.window_open() && b.retry_at.get().is_none_or(|t| Instant::now() >= t) {
                     self.start_piece();
                 }
             }

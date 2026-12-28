@@ -204,21 +204,30 @@ pub fn reading_under(form: &Form<Dialog>, list: ListBox, texts: std::rc::Rc<std:
         let current = current.clone();
         move || reading.set_value(&current())
     };
-    // Arrowing to an item reads all of it, a moment after the screen reader starts on the list line,
-    // so it isn't cut off. Arrowing on before it's done cuts it off for the next one.
+    // The list line is short (an entry's date and time, a message's heading), so the screen reader
+    // says all of it; Fido then says the rest after it, so nothing is cut off. He used to say the
+    // whole item, date and all, which cut the screen reader off in the middle of the date
+    // ("Fr... Friday"). Arrowing on makes the screen reader start the next one.
     let read_soon = std::rc::Rc::new(wxdragon::timer::Timer::new(&list));
     read_soon.on_tick(move |_| {
         let text = current();
-        if !text.is_empty() {
-            speech::say(&text.replace("\r\n", " "));
+        let line = list.get_string_selection().unwrap_or_default();
+        let rest = text.strip_prefix(line.as_str()).unwrap_or(&text).trim();
+        if !rest.is_empty() {
+            speech::say_after(&rest.replace("\r\n", " "));
         }
     });
     let u = update.clone();
     list.on_selection_changed(move |_| {
         u();
-        read_soon.start(300, true);
+        read_soon.start(250, true);
     });
     update
+}
+
+/// The first line of an item's full text: what its list line shows.
+pub fn head(full: &str) -> String {
+    full.lines().next().unwrap_or_default().trim_end().to_owned()
 }
 
 pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: Option<Vec<&Entry>>) -> Option<String> {
@@ -243,7 +252,7 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
         move |list: &[&Entry]| {
             results.clear();
             for e in list {
-                results.append(&view::line(e, journal));
+                results.append(&head(&view::full_text(e, journal)));
             }
             if list.is_empty() {
                 results.append("None found");
@@ -274,7 +283,7 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
             let found = view::find(journal, &words.get_value());
             results.clear();
             for e in &found {
-                results.append(&view::line(e, journal));
+                results.append(&head(&view::full_text(e, journal)));
             }
             if found.is_empty() {
                 results.append("None found");

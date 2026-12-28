@@ -349,7 +349,9 @@ fn free_port() -> std::io::Result<u16> {
 
 fn start(id: &str, cancel: &AtomicBool) -> Result<Running, String> {
     let port = free_port().map_err(|e| e.to_string())?;
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 8);
+    // Half the computer's cores at most, and no more than four: with nearly all of them, a laptop
+    // slowed down for everything else (the screen reader, saving) while Fido was reading.
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
     let mut cmd = Command::new(server_exe());
     cmd.arg("-m")
         .arg(model_path(id))

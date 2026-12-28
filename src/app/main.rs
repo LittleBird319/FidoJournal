@@ -1092,11 +1092,13 @@ impl App {
         let ctx = entry::Ctx { journal_file: &file, password: &password, settings: &settings, transcribe_first: None };
         let edited = entry::edit(&self.frame, &ctx, &snapshot, &fresh, true, record);
         edited.keep_lists(&mut self.journal.borrow_mut());
-        if edited.lists_changed {
-            self.save();
-        }
         self.keep_from_entry_window(&edited);
-        let Some(e) = edited.entry else { return };
+        let Some(e) = edited.entry else {
+            if edited.lists_changed {
+                self.save();
+            }
+            return;
+        };
         let id = e.id.clone();
         self.journal.borrow_mut().entries.push(e);
         self.save();
@@ -1126,11 +1128,12 @@ impl App {
         let ctx = entry::Ctx { journal_file: &file, password: &password, settings: &settings, transcribe_first: None };
         let edited = entry::edit(&self.frame, &ctx, &snapshot, &current, false, false);
         edited.keep_lists(&mut self.journal.borrow_mut());
-        if edited.lists_changed {
-            self.save();
-        }
         self.keep_from_entry_window(&edited);
         let Some(e) = edited.entry else {
+            // Only new list choices or words to change: saved here. With an entry, it's one save below.
+            if edited.lists_changed {
+                self.save();
+            }
             self.list.set_focus();
             return;
         };

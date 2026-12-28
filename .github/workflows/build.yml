@@ -1,0 +1,28 @@
+name: Build Fido for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/**']
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 nsis cmake ninja-build unzip
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+          rustup component add rust-src
+      - name: Build
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          RUSTC_BOOTSTRAP=1 ./build.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fido-windows
+          path: |
+            out/*.exe
+            build/Fido.exe

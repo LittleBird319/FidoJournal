@@ -93,10 +93,6 @@ pub struct Changed {
     pub answer_again: bool,
 }
 
-fn summary(n: &FidoNote) -> String {
-    format!("{}: {}", view::heading(n), view::note_text(n))
-}
-
 /// The conversation under an entry, oldest first. Enter or Alt E changes one of your replies,
 /// Delete or Alt D deletes a message. None when nothing changed.
 pub fn conversation(parent: &dyn WxWidget, notes: &[FidoNote], dictionary: &[String]) -> Option<Changed> {
@@ -152,7 +148,7 @@ pub fn conversation(parent: &dyn WxWidget, notes: &[FidoNote], dictionary: &[Str
     loop {
         list.clear();
         for n in &notes {
-            list.append(&summary(n));
+            list.append(&format!("{}:", view::heading(n)));
         }
         if notes.is_empty() {
             list.append("Nothing has been said under this entry.");

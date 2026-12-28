@@ -210,6 +210,7 @@ pub const RULES: &str = concat!(
     "You are Fido; never call the user Fido. ",
     "Ages, how long something has gone on and how long ago something was can change since an entry was written. When an entry has a note in square brackets with Fido's date math, those numbers are already worked out for today: use them for anything about now, and never do the date math yourself. Don't mention the note itself. ",
     "In a conversation, answer the user's latest message first and stay with what they just said. Take in what they tell you and use it. If they correct you, or say something isn't theirs or isn't up to them, accept it briefly and drop that subject. ",
+    "The user often jokes, teases and is sarcastic. Read what they mean, not just the words: \"oh great, another snow day\" or \"just what I needed\" after something bad means they're not pleased, and an exaggeration (\"I'll never eat again\") isn't a plan. When they're joking, you may play along lightly; never take a joke, teasing or sarcasm literally, and never act on it as a fact or a plan. If you can't tell, go by the rest of the entry. ",
     "Never repeat a suggestion, idea or question you have already given in this conversation; say something new or simply respond. ",
     "Keep it short: two to five sentences, plain words, no lists or headings. A question is optional: ask at most one, only if it's new and natural, and often ask none. Don't start with a greeting."
 );
@@ -370,6 +371,23 @@ pub type Message = (String, String);
 
 /// The conversation Fido's brain is given: the rules, the entry, earlier entries that match, and
 /// the conversation so far.
+/// Signs that something is said as a joke or with sarcasm. Small brains take words at face value,
+/// so when these are there Fido's brain is told plainly. Not a judgment: only a nudge to read the tone.
+pub fn tone_hint(text: &str) -> Option<&'static str> {
+    static SIGNS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?i)(\B/s\b|\blol\b|\blmao\b|\brofl\b|\bhaha+\b|\bhehe+\b|\bj/?k\b|\bjust kidding\b|\bkidding\b|\bsarcas|\bnot!|\(not\)",
+            r"|\byeah,? right\b|\boh,? (great|joy|wonderful|perfect|lovely|goody|fantastic)\b|\bjust what i (needed|wanted)\b|\bthanks a lot\b|\bthanks a bunch\b",
+            r"|\bsaid no one ever\b|\bwhat could (possibly )?go wrong\b|\bbecause that'?s (exactly )?what i\b|\bmy favorite thing\b.{0,40}\b(not|lol|ha)\b",
+            r"|\x{1F602}|\x{1F923}|\x{1F644}|\x{1F61C}|\x{1F61D}|\x{1F609}|\x{1F643}|\x{1F612})"
+        ))
+        .expect("valid")
+    });
+    SIGNS.is_match(text).then_some(
+        "(Fido's tone check: something here looks like a joke, teasing or sarcasm. Work out what the user really means before you answer, and don't take it literally.)",
+    )
+}
+
 pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: NaiveDateTime, known: &str, recent: &str, user_name: &str) -> Vec<Message> {
     let t = thread(entry);
     let replying = t.last().is_some_and(|n| n.from_user);
@@ -414,6 +432,10 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
     sb.push_str(&text);
     sb.push_str(&crate::ages::notes(&text, entry.when, now));
     sb.push('\n');
+    if !replying && let Some(h) = tone_hint(&entry.text) {
+        sb.push_str(h);
+        sb.push('\n');
+    }
     for a in entry.attachments.iter().filter(|a| !a.seen.trim().is_empty()).take(3) {
         sb.push_str(&format!("Attached picture \"{}\": {}\n", a.name, clip(&a.seen, 300)));
     }
@@ -516,6 +538,10 @@ pub fn prompt(entry: &Entry, related: &[Related], lookups: &[Lookup], now: Naive
         };
         if n.from_user {
             let mut said = if pending.is_empty() { text } else { format!("{pending}\n{text}") };
+            if last && let Some(h) = tone_hint(&n.text) {
+                said.push_str("\n\n");
+                said.push_str(h);
+            }
             if last {
                 said.push_str(if linked_page {
                     "\n\n(Answer this message as Fido, with something new. The page they linked is given above: use what it says. Don't repeat what you said before.)"
@@ -576,6 +602,21 @@ pub fn spoken(n: &FidoNote) -> String {
     };
     let names: Vec<&str> = n.sources.iter().map(|s| s.find(": http").map_or(s.as_str(), |i| &s[..i])).collect();
     if names.is_empty() { body } else { format!("{body} Source: {}.", names.join("; ")) }
+}
+
+#[cfg(test)]
+mod tone_tests {
+    use super::tone_hint;
+
+    #[test]
+    fn notices_jokes_and_sarcasm() {
+        for t in ["Oh great, another snow day. Just what I needed.", "Yeah right, like that's going to happen", "I love Mondays /s", "Best day ever lol", "I'm moving to Mars \u{1F602}"] {
+            assert!(tone_hint(t).is_some(), "{t}");
+        }
+        for t in ["Had a great day at the park.", "Mom called about the appointment.", "I'm not going tomorrow.", "Nothing could go wrong with the plan we made."] {
+            assert!(tone_hint(t).is_none(), "{t}");
+        }
+    }
 }
 
 #[cfg(test)]
