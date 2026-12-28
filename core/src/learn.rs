@@ -218,7 +218,10 @@ pub fn tidy_summary(reply: &str) -> String {
     static HASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*#+[ \t]*").expect("valid"));
     static BULLET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*[-*\u{2022}][ \t]+").expect("valid"));
     static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").expect("valid"));
+    // Italics too: *Snow Week* becomes Snow Week (JAWS would read the stars).
+    static STARS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*([^*\n]+)\*").expect("valid"));
     let t = reply.replace("**", "").replace("__", "").replace('\r', "");
+    let t = STARS.replace_all(&t, "$1").into_owned();
     let t = HASH.replace_all(&t, "");
     let t = BULLET.replace_all(&t, "");
     BLANKS.replace_all(&t, "\n\n").trim().to_owned()
@@ -283,6 +286,7 @@ Keep who did what: if someone else did something, say they did it, not the user.
 Things the user remembers, or compares with, from before this day (\"I had these with Mike once\", \"years ago\", \"last year\", \"used to\", \"back when\", \"remember when\") did not happen this day: they are memories, and must never be told as part of this day. If today's food, place or thing is compared with one from the past, only today's is part of the day, and the past one is only a memory: someone from the memory wasn't there today unless the entry says so. \
 Keep names and words exactly as the entry writes them: \"the mover\" stays \"the mover\" (it may be the name of a company or service), never \"a mover\"; don't turn a name into a description or a description into a name. \
 Don't guess what someone or something is (a pet, a friend, a relative) unless the entry says so. \
+Whose is it: \"my\" in an entry means the user's, but \"her\", \"his\" or \"their\" means someone else's. \"Pepper, her cat\" is someone else's cat, never \"your cat\". Only call a person or pet the user's when the entry says \"my\" or \"our\". \
 When the entry says how two things are connected (a movie based on a book, a show that's part of a series), keep that connection, and don't treat them as two separate things. \
 Don't bring in people, pets or subjects that aren't in that day's entries. Don't add reasons, lessons, morals or feelings the entries don't say, and don't guess. ";
 
@@ -401,5 +405,6 @@ mod tests {
     fn tidies() {
         assert_eq!(tidy_notes("**Notes:**\n- Likes tea\n* Walks daily"), "- Likes tea\n- Walks daily");
         assert_eq!(tidy_summary("## People\n\n\n\nYou love **tea**."), "People\n\nYou love tea.");
+        assert_eq!(tidy_summary("You watched *Snow Week*, based on *Cold Hands*."), "You watched Snow Week, based on Cold Hands.");
     }
 }
