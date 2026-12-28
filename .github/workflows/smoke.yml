@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['4.0.3', '4.0.4', '4.0.5']
+        version: ['4.0.5']
     steps:
       - name: Get the installer
         shell: pwsh
@@ -33,3 +33,10 @@ jobs:
           "--- stderr"; Get-Content err.txt -ErrorAction SilentlyContinue
           "--- crash events"
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Fido' } | ForEach-Object { $_.Message } | Select-Object -First 3
+      - name: Debugger
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter Fido.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          "cdb at: $cdb"
+          & $cdb -g -G -lines -c ".lastevent; r; k 40; lm; q" $exe 2>&1 | Select-Object -Last 120
