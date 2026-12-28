@@ -162,6 +162,38 @@ enum Answer {
     Skip,
 }
 
+/// The links in an event's name and notes (a Zoom meeting, say).
+fn event_links(e: &CalendarEvent) -> Vec<String> {
+    fido_core::connect::links_in(&format!("{}\n{}", e.title, e.notes))
+}
+
+/// Opens the event's link: the only one, or the one chosen from a list. False if there was none or none was chosen.
+pub fn open_event_link(parent: &dyn WxWidget, e: &CalendarEvent) -> bool {
+    let links = event_links(e);
+    let chosen = match links.len() {
+        0 => {
+            speech::say("This event has no links.");
+            return false;
+        }
+        1 => 0,
+        _ => match dialogs::choose(parent, "Open a link", "&Links in this event:", &links) {
+            Some(i) => i,
+            None => return false,
+        },
+    };
+    let address = fido_core::connect::link_address(&links[chosen]);
+    match crate::attachments::shell_open(std::path::Path::new(&address)) {
+        Ok(()) => {
+            speech::say_after(&format!("Opening {}.", links[chosen]));
+            true
+        }
+        Err(err) => {
+            problem(parent, &err);
+            false
+        }
+    }
+}
+
 /// A reminder: stays until it's answered, and repeats its sound and words every few minutes.
 fn reminder_dialog(parent: &Frame, cal: &Calendar, e: &CalendarEvent, r: &DueReminder) -> Answer {
     let words = calendar::reminder_words(e, r.occurrence, now());
@@ -182,7 +214,12 @@ fn reminder_dialog(parent: &Frame, cal: &Calendar, e: &CalendarEvent, r: &DueRem
         b.on_click(move |_| dialog.end_modal(id));
         b
     };
+    // An event with a link (a Zoom meeting, say): Done and open link comes first, so Enter joins.
+    const DONE_OPEN: i32 = ID_HIGHEST + 35;
+    let has_link = !event_links(e).is_empty();
+    let open_b = has_link.then(|| mk(DONE_OPEN, "Done and &open link"));
     let done = mk(DONE, "&Done");
+    let done = open_b.unwrap_or(done);
     mk(SNOOZE, "&Snooze 10 minutes");
     mk(LONGER, "Snooze &longer...");
     mk(SKIP, "S&kip this reminder");
@@ -242,6 +279,11 @@ fn reminder_dialog(parent: &Frame, cal: &Calendar, e: &CalendarEvent, r: &DueRem
     let answer = loop {
         match dialog.show_modal() {
             DONE => break Answer::Done,
+            DONE_OPEN => {
+                if open_event_link(&dialog, e) {
+                    break Answer::Done;
+                }
+            }
             SNOOZE => break Answer::Snooze(now() + Duration::minutes(10)),
             SKIP => break Answer::Skip,
             LONGER => {
@@ -400,7 +442,8 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
     const DEL: i32 = ID_HIGHEST + 53;
     const ENTRY: i32 = ID_HIGHEST + 54;
     const REFILL: i32 = ID_HIGHEST + 55;
-    for (id, label) in [(NEW, "&New event"), (EDIT, "&Edit"), (DEL, "&Delete"), (ENTRY, "&Go to its entry")] {
+    const LINK: i32 = ID_HIGHEST + 56;
+    for (id, label) in [(NEW, "&New event"), (EDIT, "&Edit"), (DEL, "&Delete"), (ENTRY, "&Go to its entry"), (LINK, "Open its &link (Ctrl+L)")] {
         let b = Button::builder(&dialog).with_id(id).with_label(label).build();
         b.on_click(move |_| dialog.end_modal(id));
         row.add(&b, 0, SizerFlag::All, 4);
@@ -424,6 +467,7 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
                 (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER)) => return dialog.end_modal(EDIT),
                 (false, Some(WXK_DELETE | WXK_NUMPAD_DELETE)) => return dialog.end_modal(DEL),
                 (true, Some(c)) if c == 'N' as i32 => return dialog.end_modal(NEW),
+                (true, Some(c)) if c == 'L' as i32 => return dialog.end_modal(LINK),
                 _ => {}
             }
         }
@@ -504,6 +548,12 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
                     }
                     None => speech::say("This event didn't come from an entry."),
                 }
+            }
+            LINK => {
+                let Some(id) = chosen else { continue };
+                let Some(e) = cal.data.borrow().event(&id).cloned() else { continue };
+                select = Some(id);
+                open_event_link(&dialog, &e);
             }
             REFILL => {}
             _ => break,
