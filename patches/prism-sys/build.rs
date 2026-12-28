@@ -146,7 +146,14 @@ fn build_vendored(static_link: bool) -> PathBuf {
 		&& env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
 		&& !cfg!(windows)
 	{
-		let _ = cfg.define("PRISM_MIDL_COMPILER", "/usr/local/bin/midl-widl");
+		// The NVDA backend needs midl's stub compiler. Where no stand-in is set up, it's left out
+		// (JAWS, SAPI and the other Windows voices still work).
+		if Path::new("/usr/local/bin/midl-widl").exists() {
+			let _ = cfg.define("PRISM_MIDL_COMPILER", "/usr/local/bin/midl-widl");
+		} else {
+			println!("cargo:warning=No midl stand-in at /usr/local/bin/midl-widl: building without the NVDA backend");
+			let _ = cfg.define("PRISM_ENABLE_NVDA_BACKEND", "OFF");
+		}
 		// MinGW has no ATL or C++/WinRT: a small stand-in for the ATL parts prism uses, and the
 		// backends that need more than that are left out. JAWS, NVDA and SAPI remain.
 		let shim = Path::new(env!("CARGO_MANIFEST_DIR")).join("mingw-shim");
