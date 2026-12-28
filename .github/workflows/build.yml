@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: ['build/**']
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -28,3 +30,10 @@ jobs:
           path: |
             out/*.exe
             build/Fido.exe
+      - name: Keep the installer on a branch of its own
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir /tmp/bin && cp out/*.exe /tmp/bin/ && cd /tmp/bin
+          git init -q -b main && git config user.name "Fido build" && git config user.email "noreply@github.com"
+          git add . && git commit -qm "Installer $VERSION"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:refs/heads/installers/$VERSION
