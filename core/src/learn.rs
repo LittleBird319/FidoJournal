@@ -292,10 +292,13 @@ Don't bring in people, pets or subjects that aren't in that day's entries. Don't
 
 /// Step one of a day's summary: the day's facts, one per line, so they're kept straight.
 pub fn daily_notes_prompt(j: &Journal, day: NaiveDate, user_name: &str) -> Vec<Message> {
-    let name = if user_name.trim().is_empty() { String::new() } else { format!(" The user's name is {}.", user_name.trim()) };
+    // The user's name isn't given here: with it, the brain wrote it in place of "I", and then
+    // "her cat" (someone else's) read as the user's.
+    let _ = user_name;
+    let name = String::new();
     chat(
         format!(
-            "{DAY_RULES}{NEVER}{NAMES}List the facts of this day from the user's entries, in the order they happened. One fact per line, starting with a dash. Each line says who did what (and where or when, if the entry says), in plain words close to the entry's own. A memory from before this day goes on its own line, starting \"- Memory, not this day:\". A connection the entry states goes on the line of the thing it's about. Nothing else: no title, no comments.{name}"
+            "{DAY_RULES}{NEVER}{NAMES}List the facts of this day from the user's entries, in the order they happened. One fact per line, starting with a dash. Each line says who did what (and where or when, if the entry says), in plain words close to the entry's own. Keep the user's own voice: \"I\", \"me\" and \"my\" stay as the entry writes them; never put the user's name in their place. When a line says \"her\", \"his\" or \"their\", write whose it is instead (\"Pepper, @booknook's cat\", not \"Pepper, her cat\"). A memory from before this day goes on its own line, starting \"- Memory, not this day:\". A connection the entry states goes on the line of the thing it's about. Nothing else: no title, no comments.{name}"
         ),
         format!("{}\nNow list the facts of this day.", day_material(j, day)),
     )
@@ -319,7 +322,7 @@ pub fn daily_prompt(j: &Journal, day: NaiveDate, user_name: &str, notes: &str) -
     let facts = if notes.trim().is_empty() { String::new() } else { format!("\nThe facts of this day, already checked against the entries:\n{notes}\n") };
     chat(
         format!(
-            "{DAY_RULES}{NEVER}{NAMES}You are writing a short summary of one day, as a warm and loyal friend. Write it from the facts list, keeping every fact exactly as it is there: don't join facts, move them to another person, or change where or when they happened. Lines marked \"Memory, not this day\" are not part of this day; leave them out, or mention them only as a memory. Write to the user as \"you\", in the past tense, in one or two short paragraphs, about 80 to 180 words. No headings, lists, bold or symbols, no greeting, no advice and no questions.{name}"
+            "{DAY_RULES}{NEVER}{NAMES}You are writing a short summary of one day, as a warm and loyal friend. Write it from the facts list, keeping every fact exactly as it is there: don't join facts, move them to another person, or change where or when they happened. In the facts, \"I\" and \"my\" are the user (\"you\" and \"your\" in the summary); a person or pet is the user's only when a fact says \"my\" or \"our\". Lines marked \"Memory, not this day\" are not part of this day; leave them out, or mention them only as a memory. Write to the user as \"you\", in the past tense, in one or two short paragraphs, about 80 to 180 words. No headings, lists, bold or symbols, no greeting, no advice and no questions.{name}"
         ),
         format!("{}{facts}\nNow write the summary of this day.", day_material(j, day)),
     )
