@@ -107,6 +107,7 @@ const COMMANDS: &[Command] = &[
     Command { menu: "Fi&do", name: "&Learn about me, or how far along Fido's reading is", keys: "Ctrl+Shift+L", run: |a| a.learn_command() },
     Command { menu: "Fi&do", name: "Write the summary of t&oday now", keys: "", run: |a| a.summarize_today() },
     Command { menu: "Fi&do", name: "Write the summary of &another day...", keys: "", run: |a| a.summarize_other_day() },
+    Command { menu: "Fi&do", name: "Get the &Careful brain for summaries", keys: "", run: |a| { crate::fido::offer_careful(&a.frame, &a.settings, true); } },
     Command { menu: "&Go", name: "&When did I...? (ask your journal)", keys: "Ctrl+Shift+W", run: |a| a.when_did_i() },
     Command { menu: "Fi&do", name: "What's in this entry's &pictures?", keys: "Ctrl+Shift+P", run: |a| a.look_at_entry() },
     Command { menu: "Fi&do", name: "Look at all my pictures, so they can be &found", keys: "", run: |a| a.look_at_all() },

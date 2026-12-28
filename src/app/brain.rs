@@ -47,6 +47,15 @@ pub const SMARTER: Model = Model {
     url: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
     size: 4_680_000_000,
 };
+/// The careful brain: a newer small one that sticks much more closely to what's written. Used for
+/// writing day summaries and reading the journal, where the Quicker one mixed up facts.
+pub const CAREFUL: Model = Model {
+    id: "qwen3-4b",
+    name: "Careful",
+    file: "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    url: "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    size: 2_500_000_000,
+};
 /// The picture brain: looks at pictures. It has a second file, the part that sees.
 pub const EYES: Model = Model {
     id: "eyes",
@@ -67,6 +76,8 @@ pub fn model(id: &str) -> &'static Model {
         &EYES
     } else if id == QUICKER.id {
         &QUICKER
+    } else if id == CAREFUL.id {
+        &CAREFUL
     } else {
         &SMARTER
     }
@@ -88,6 +99,10 @@ pub enum Job {
 /// Smarter for long entries and for being asked what to do. One that isn't downloaded is never
 /// picked while the other one is.
 pub fn pick(setting: &str, job: Job, words: &str) -> &'static str {
+    // Summaries and reading the journal: the Careful brain whenever it's here, whatever the setting.
+    if job == Job::Reading && has_model(CAREFUL.id) {
+        return CAREFUL.id;
+    }
     if setting != AUTO {
         return model(setting).id;
     }
@@ -511,6 +526,25 @@ pub fn ask(id: &str, messages: &[Message], max_tokens: u32, cancel: &AtomicBool)
     ask_with(id, &request_json(messages, max_tokens), cancel)
 }
 
+/// For writing from the journal (day summaries, reading it): steady, and free to repeat the entries'
+/// own words. The chat settings' variety and penalties for repeating words made Fido reword names
+/// ("the mover" became "a mover") and drift from what was written.
+pub fn ask_faithful(id: &str, messages: &[Message], max_tokens: u32, cancel: &AtomicBool) -> Result<(String, bool), String> {
+    let msgs: Vec<serde_json::Value> = messages.iter().map(|(role, content)| serde_json::json!({ "role": role, "content": content })).collect();
+    let body = serde_json::json!({
+        "messages": msgs,
+        "temperature": 0.1,
+        "top_p": 0.9,
+        "max_tokens": max_tokens,
+        "stream": false,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+    })
+    .to_string();
+    ask_with(id, &body, cancel)
+}
+
 /// What the picture brain sees in a small JPEG.
 pub fn look(jpeg: &[u8], name: &str, cancel: &AtomicBool) -> Result<String, String> {
     use base64::Engine;
@@ -545,7 +579,7 @@ fn ask_with(id: &str, body: &str, cancel: &AtomicBool) -> Result<(String, bool),
         });
         match started {
             Ok(r) => *slot = Some(r),
-            Err(e) if id == SMARTER.id && has_model(QUICKER.id) && !cancel.load(Ordering::Relaxed) => {
+            Err(e) if (id == SMARTER.id || id == CAREFUL.id) && has_model(QUICKER.id) && !cancel.load(Ordering::Relaxed) => {
                 let _ = e;
                 id = QUICKER.id.to_owned();
                 fell_back = true;

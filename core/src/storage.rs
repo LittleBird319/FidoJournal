@@ -439,6 +439,9 @@ pub struct AppSettings {
     pub brain_model: Option<String>,
     #[serde(default = "default_true", deserialize_with = "or_default")]
     pub auto_brain_set: bool,
+    /// The user said no to the Careful brain for summaries: not asked again.
+    #[serde(default, deserialize_with = "or_default")]
+    pub careful_brain_declined: bool,
     /// What Fido calls the user.
     #[serde(default = "empty_text")]
     pub your_name: Option<String>,

@@ -180,7 +180,8 @@ impl App {
             }
             return;
         }
-        let Some(setting) = crate::fido::ensure(&self.frame, &self.brain_setting()) else { return };
+        let careful = crate::fido::offer_careful(&self.frame, &self.settings, false);
+        let Some(setting) = (if careful { Some(self.brain_setting()) } else { crate::fido::ensure(&self.frame, &self.brain_setting()) }) else { return };
         if setting != self.brain_setting() {
             self.settings.borrow_mut().brain_model = Some(setting);
             storage::save_settings(&self.settings.borrow());
@@ -353,7 +354,7 @@ impl App {
         {
             let cancel = cancel.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(brain::ask(&model, &prompt, tokens, &cancel));
+                let _ = tx.send(brain::ask_faithful(&model, &prompt, tokens, &cancel));
             });
         }
         *b.job.borrow_mut() = Some(Job { piece, cancel, rx });

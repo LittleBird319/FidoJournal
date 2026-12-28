@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "fido"
-version = "4.0.4"
+version = "4.0.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",

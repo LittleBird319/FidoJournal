@@ -312,6 +312,40 @@ pub fn ensure(parent: &dyn WxWidget, setting: &str) -> Option<String> {
     brain::ready(&setting).then_some(setting)
 }
 
+/// Offers the Careful brain for summaries, once (or every time when `asked`, from the menu).
+/// True if it's here afterwards.
+pub fn offer_careful(parent: &dyn WxWidget, settings: &std::cell::RefCell<fido_core::storage::AppSettings>, asked: bool) -> bool {
+    if brain::ready(brain::CAREFUL.id) {
+        if asked {
+            speech::say("The Careful brain is already here. Fido uses it for summaries and for reading your journal.");
+        }
+        return true;
+    }
+    if !asked && settings.borrow().careful_brain_declined {
+        return false;
+    }
+    let yes = wx_utils::ask(
+        parent,
+        "Fido writes much more accurate summaries with his Careful brain: a newer small AI that sticks to what your entries say. Like his other brains, it runs right here on your computer. It's downloaded once from Hugging Face, about 2.5 GB. Get it now?",
+        "Fido's Careful brain",
+        "&Get it",
+        "&Not now",
+    ) == wx_utils::Answer::Yes;
+    if !yes {
+        settings.borrow_mut().careful_brain_declined = true;
+        fido_core::storage::save_settings(&settings.borrow());
+        return false;
+    }
+    if !brain::has_engine() && !download(parent, "the brain's engine", brain::download_engine) {
+        return false;
+    }
+    if !download(parent, "the Careful brain. It's big, so this can take a while", |p, c| brain::download_model(brain::CAREFUL.id, p, c)) {
+        return false;
+    }
+    speech::say("Fido's Careful brain is ready. He'll use it for summaries.");
+    true
+}
+
 /// Makes sure the speech model is here, offering to download it (once, from Hugging Face). Returns
 /// the model to use, which may be a different one from Settings if that's the one that's here.
 pub fn speech_ensure(parent: &dyn WxWidget, setting: &str) -> Option<String> {

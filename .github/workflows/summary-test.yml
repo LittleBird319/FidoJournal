@@ -1,0 +1,28 @@
+name: Try day summaries on real brains
+on:
+  push:
+    branches: ['summary-test/**']
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prompt maker
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+          cd core && cargo build --release --example dayprompt --target x86_64-unknown-linux-gnu && cp target/x86_64-unknown-linux-gnu/release/examples/dayprompt ../ || cp ../target/x86_64-unknown-linux-gnu/release/examples/dayprompt ../
+      - name: Engine and brains
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download b6000 -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.zip' -O llama.zip || gh release download -R ggml-org/llama.cpp -p '*bin-ubuntu-x64*' -O llama.zip
+          unzip -q llama.zip -d llama || tar xf llama.zip -C llama
+          find llama -name llama-server
+          curl -sL -o quick.gguf https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf
+          curl -sL -o careful.gguf https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          ls -la *.gguf
+      - name: Try them
+        run: |
+          S=$(find $PWD/llama -name llama-server | head -1); export LD_LIBRARY_PATH=$(dirname $S)
+          python3 .github/scripts/summary_test.py $S quick.gguf Quicker
+          python3 .github/scripts/summary_test.py $S careful.gguf Careful
