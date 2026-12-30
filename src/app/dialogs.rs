@@ -342,3 +342,23 @@ pub fn choose(parent: &dyn WxWidget, title: &str, label: &str, items: &[String])
 pub fn reading(parent: &dyn WxWidget, title: &str, text: &str) {
     wx_utils::show_text(parent, title, text);
 }
+
+/// True if this key press is Windows repeating a key that's still held down, not a new press.
+/// The repeats of an Enter pressed in one window can land in the window that opens or comes back
+/// next, which then acts on them as if Enter had been pressed there: that's how the event window
+/// kept coming back after Save or Cancel. Windows sets bit 30 of the key's flags on a repeat.
+pub fn is_repeat(key: &wxdragon::event::KeyboardEvent) -> bool {
+    key.get_raw_key_flags().map(|f| f & (1 << 30) != 0).unwrap_or(false)
+}
+
+/// True while Enter is physically held down.
+pub fn enter_held() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x0D) as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}

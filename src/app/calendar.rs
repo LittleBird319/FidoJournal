@@ -366,6 +366,22 @@ pub fn event_dialog(parent: &dyn WxWidget, e: &CalendarEvent, is_new: bool, morn
     row.add(&cancel, 0, SizerFlag::All, 4);
     form.sizer().add_sizer(&row, 0, SizerFlag::All, 8);
     dialog.set_escape_id(ID_CANCEL);
+    // Enter in the calendar opens this window. If that Enter is still down, or repeating, it must not
+    // press Save here: only a new press of Enter counts, once the one from the calendar is let go.
+    let carried = Rc::new(std::cell::Cell::new(crate::dialogs::enter_held()));
+    let c2 = carried.clone();
+    dialog.on_char_hook(move |event| {
+        if let WindowEventData::Keyboard(key) = &event {
+            if matches!(key.get_key_code(), Some(WXK_RETURN | WXK_NUMPAD_ENTER)) {
+                if crate::dialogs::is_repeat(key) || (c2.get() && crate::dialogs::enter_held()) {
+                    event.skip(false);
+                    return;
+                }
+                c2.set(false);
+            }
+        }
+        event.skip(true);
+    });
     dialog.set_sizer_and_fit(form.sizer(), true);
     dialog.centre();
     title.set_focus();
@@ -461,7 +477,8 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
     list.on_char_hook(move |event| {
         event.skip(false);
         if let WindowEventData::Keyboard(key) = &event {
-            let fresh = back.get().elapsed() > std::time::Duration::from_millis(500);
+            // Only a new press counts: not a repeat of a key held down, nor one in the first moment back.
+            let fresh = back.get().elapsed() > std::time::Duration::from_millis(500) && !crate::dialogs::is_repeat(key);
             match (key.control_down(), key.get_key_code()) {
                 (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER | WXK_DELETE | WXK_NUMPAD_DELETE)) if !fresh => return,
                 (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER)) => return dialog.end_modal(EDIT),
@@ -641,6 +658,7 @@ pub fn reminders_window(parent: &dyn WxWidget, cal: &Calendar) {
         event.skip(false);
         if let WindowEventData::Keyboard(key) = &event {
             match (key.control_down(), key.get_key_code()) {
+                (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER | WXK_DELETE | WXK_NUMPAD_DELETE)) if crate::dialogs::is_repeat(key) => return,
                 (false, Some(WXK_RETURN | WXK_NUMPAD_ENTER)) => return dialog.end_modal(OFTEN),
                 (false, Some(WXK_DELETE | WXK_NUMPAD_DELETE)) => return dialog.end_modal(DEL),
                 (true, Some(c)) if c == 'N' as i32 => return dialog.end_modal(NEW),

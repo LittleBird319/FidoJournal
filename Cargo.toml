@@ -3,7 +3,7 @@ members = ["core"]
 
 [package]
 name = "fido"
-version = "4.0.6"
+version = "4.0.7"
 edition = "2024"
 description = "Fido, a private journal"
 
@@ -26,7 +26,7 @@ wxdragon = { version = "0.9.25", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 prismer = { version = "0.1.7", features = ["static"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_Registry", "Win32_Security_Cryptography", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Power", "Win32_System_Registry", "Win32_Security_Cryptography", "Win32_UI_Shell"] }
 windows = { version = "0.61", features = ["Win32_Globalization", "Win32_System_Com", "Win32_Media_Speech", "Win32_System_Ole", "Win32_System_Variant"] }
 
 [build-dependencies]
