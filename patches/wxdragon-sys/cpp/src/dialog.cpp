@@ -7,7 +7,7 @@
 #include <cstdlib>
 // Fido: with FIDO_TRACE set to a file, every dialog shown, ended and deleted is written there
 // (used by the keyboard test on the build machine to see which window does what).
-void wxd_fido_trace(const char* what, wxWindow* w, int code)
+extern "C" void wxd_fido_trace(const char* what, wxWindow* w, int code)
 {
     static const char* path = std::getenv("FIDO_TRACE");
     if (!path) return;

@@ -71,6 +71,8 @@ wxd_Window_GetId(wxd_Window_t* window)
     return wx_window->GetId();
 }
 
+extern "C" void wxd_fido_trace(const char*, wxWindow*, int);
+
 WXD_EXPORTED void
 wxd_Window_Destroy(wxd_Window_t* window)
 {
@@ -80,7 +82,6 @@ wxd_Window_Destroy(wxd_Window_t* window)
     }
 
     if (wx_window->IsTopLevel()) {
-        extern void wxd_fido_trace(const char*, wxWindow*, int);
         wxDialog* dialog = wxDynamicCast(wx_window, wxDialog);
         if (dialog && !dialog->IsShown() && !dialog->IsModal()) {
             // Fido: a dialog that has finished (its ShowModal has returned, and it's hidden) is
