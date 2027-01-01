@@ -1,0 +1,19 @@
+name: Keyboard test
+on:
+  push:
+    branches: ['keys/**']
+jobs:
+  keys:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Press keys in Fido's windows
+        shell: pwsh
+        run: |
+          $v = (Get-Content Cargo.toml | Where-Object { $_ -match '^version = "(.*)"' } | Select-Object -First 1) -replace '^version = "(.*)".*','$1'
+          Invoke-WebRequest "https://raw.githubusercontent.com/${{ github.repository }}/installers/$v/FidoJournal-Setup-$v.exe" -OutFile setup.exe
+          Start-Process .\setup.exe -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          Get-Process Fido -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Fido" -Filter Fido.exe | Select-Object -First 1 -ExpandProperty FullName
+          ./tests/keytest.ps1 -Exe $exe
