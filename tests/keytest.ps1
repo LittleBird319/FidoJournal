@@ -35,7 +35,7 @@ public static class K {
 }
 "@
 $failures = 0
-function Log($m) { Write-Host ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $m) }
+function Log($m) { Write-Host ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $m); if ($env:FIDO_TRACE) { try { Add-Content $env:FIDO_TRACE "---- test: $m" -ErrorAction Stop } catch {} } }
 function Tap([int]$vk, [int]$holdMs = 60) { [K]::Down($vk); Start-Sleep -Milliseconds $holdMs; [K]::Up($vk) }
 # Held like a slow press: Windows' own repeats, about 30 a second after the first half second.
 function Hold([int]$vk, [int]$ms) {
@@ -58,6 +58,7 @@ function Expect([string]$step, [string]$title, [int]$watchMs = 2500) {
   else { Log "ok   $step : '$title'" }
 }
 function Start-Fido([string]$which) {
+  $env:FIDO_TRACE = "$env:RUNNER_TEMP\fido-trace-$which.txt"; Remove-Item $env:FIDO_TRACE -ErrorAction SilentlyContinue
   $p = Start-Process $Exe -ArgumentList "/keytest $which" -PassThru
   $script:fpid = [uint32]$p.Id
   if (-not (WaitFor 'Fido key test' 15000)) { Log "FAIL Fido's test window didn't open ($which)"; $script:failures++ }
@@ -96,5 +97,6 @@ Hold 0x0D 900; Expect 'Enter held in the event (Save)' 'Calendar'
 Tap 0x1B; Expect 'Escape closes the Calendar' 'Fido key test'
 Stop-Process $p -Force -ErrorAction SilentlyContinue
 
+foreach ($w in 'reminders','calendar') { Write-Host "==== What Fido did ($w) ===="; Get-Content "$env:RUNNER_TEMP\fido-trace-$w.txt" -ErrorAction SilentlyContinue | Select-Object -First 200 | ForEach-Object { Write-Host $_ } }
 Log "$failures failed"
 if ($failures -gt 0) { exit 1 }

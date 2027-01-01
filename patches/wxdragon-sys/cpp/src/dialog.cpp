@@ -3,6 +3,21 @@
 #include "wxdragon.h"
 #include "wx/dialog.h"
 
+#include <cstdio>
+#include <cstdlib>
+// Fido: with FIDO_TRACE set to a file, every dialog shown, ended and deleted is written there
+// (used by the keyboard test on the build machine to see which window does what).
+void wxd_fido_trace(const char* what, wxWindow* w, int code)
+{
+    static const char* path = std::getenv("FIDO_TRACE");
+    if (!path) return;
+    if (FILE* f = std::fopen(path, "a")) {
+        wxString title = w ? w->GetLabel() : wxString("?");
+        std::fprintf(f, "%lu %s '%s' %d shown=%d\n", (unsigned long)wxGetLocalTimeMillis().GetLo(), what, (const char*)title.utf8_str(), code, w ? (int)w->IsShown() : -1);
+        std::fclose(f);
+    }
+}
+
 extern "C" {
 
 wxd_Dialog_t*
@@ -49,7 +64,10 @@ wxd_Dialog_ShowModal(wxd_Dialog* self)
 {
     if (!self)
         return wxID_NONE; // Or some other error indicator, wxDialog::ShowModal returns int
-    return ((wxDialog*)self)->ShowModal();
+    wxd_fido_trace("show_modal", (wxDialog*)self, 0);
+    int r = ((wxDialog*)self)->ShowModal();
+    wxd_fido_trace("returned", (wxDialog*)self, r);
+    return r;
 }
 
 void
@@ -57,6 +75,7 @@ wxd_Dialog_EndModal(wxd_Dialog* self, int retCode)
 {
     if (!self)
         return;
+    wxd_fido_trace("end_modal", (wxDialog*)self, retCode);
     ((wxDialog*)self)->EndModal(retCode);
 }
 

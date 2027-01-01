@@ -80,6 +80,7 @@ wxd_Window_Destroy(wxd_Window_t* window)
     }
 
     if (wx_window->IsTopLevel()) {
+        extern void wxd_fido_trace(const char*, wxWindow*, int);
         wxDialog* dialog = wxDynamicCast(wx_window, wxDialog);
         if (dialog && !dialog->IsShown() && !dialog->IsModal()) {
             // Fido: a dialog that has finished (its ShowModal has returned, and it's hidden) is
@@ -88,11 +89,13 @@ wxd_Window_Destroy(wxd_Window_t* window)
             // it as its parent, and when that one closes, Windows shows the finished dialog again,
             // in front, where Escape and Cancel can't reach it. Nothing of it is on the call stack
             // here, and its children's queued events go with it.
+            wxd_fido_trace("deleted now", dialog, 0);
             delete dialog;
             return;
         }
         // Other top-level windows (wxFrame, a dialog still showing) defer deletion: Destroy()
         // appends them to wxPendingDelete and the actual delete happens at idle time.
+        wxd_fido_trace(dialog ? (dialog->IsModal() ? "destroy later (modal)" : "destroy later (shown)") : "destroy later", wx_window, 0);
         wx_window->Destroy();
     }
     else {
