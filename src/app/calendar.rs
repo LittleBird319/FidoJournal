@@ -528,8 +528,12 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
                 }
             }
             EDIT => {
+                dialogs::trace(&format!("calendar: Edit, {} shown, selection {:?}, chosen {:?}", shown.len(), list.get_selection(), chosen));
                 let Some(id) = chosen else { continue };
-                let Some(e) = cal.data.borrow().event(&id).cloned() else { continue };
+                let Some(e) = cal.data.borrow().event(&id).cloned() else {
+                    dialogs::trace("calendar: that event isn't in the calendar");
+                    continue;
+                };
                 match event_dialog(&dialog, &e, false, cal.morning.get()) {
                     Some(Some(changed)) => {
                         if let Some(slot) = cal.data.borrow_mut().events.iter_mut().find(|x| x.id == id) {

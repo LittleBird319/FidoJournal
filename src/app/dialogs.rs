@@ -333,6 +333,7 @@ pub fn choose(parent: &dyn WxWidget, title: &str, label: &str, items: &[String])
     dialog.set_sizer_and_fit(form.sizer(), true);
     dialog.centre();
     list.on_item_double_clicked(move |_| dialog.end_modal(ID_OK));
+    ignore_held_enter(&dialog);
     list.set_focus();
     let chosen = (dialog.show_modal() == ID_OK).then(|| list.get_selection()).flatten().map(|i| i as usize);
     dialog.destroy();
@@ -361,4 +362,33 @@ pub fn enter_held() -> bool {
     {
         false
     }
+}
+
+/// With FIDO_TRACE set (by the keyboard test), notes what Fido did, in the same file as the dialogs.
+pub fn trace(what: &str) {
+    if let Some(path) = std::env::var_os("FIDO_TRACE") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "fido: {what}");
+        }
+    }
+}
+
+/// A window that opens because Enter was pressed in the one before (OK, Save) mustn't take that same
+/// Enter, still held down, as its own answer. Only a new press of Enter counts here.
+pub fn ignore_held_enter(dialog: &Dialog) {
+    let carried = std::rc::Rc::new(std::cell::Cell::new(enter_held()));
+    dialog.on_char_hook(move |event| {
+        if let WindowEventData::Keyboard(key) = &event
+            && matches!(key.get_key_code(), Some(WXK_RETURN | WXK_NUMPAD_ENTER))
+        {
+            if is_repeat(key) || (carried.get() && enter_held()) {
+                trace("ignored an Enter held from before");
+                event.skip(false);
+                return;
+            }
+            carried.set(false);
+        }
+        event.skip(true);
+    });
 }
