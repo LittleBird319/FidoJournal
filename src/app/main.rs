@@ -1260,9 +1260,10 @@ impl App {
             .filter(|e| e.when.year() != today.year() && fido_core::datetext::same_day_of_year(e.when.date(), today))
             .cloned()
             .collect();
-        let title = format!("On this day: {}", datetext::month_day(today.month(), today.day()));
+        // No date in the title: each entry's line starts with its date, so the screen reader would
+        // say the date twice.
         let ids = self.ordered(hits);
-        self.choose_from(&title, Some(ids));
+        self.choose_from("On this day", Some(ids));
     }
 
     fn missing_times(&self) {
@@ -1308,7 +1309,7 @@ impl App {
                     return;
                 }
                 let ids = self.ordered(on_day);
-                self.choose_from(&format!("Entries on {name}, every year"), Some(ids));
+                self.choose_from("Entries on this date, every year", Some(ids));
             }
             Partial::MonthYear(m, y) => self.go_to_range(first_of(y, m), month_after(y, m), &datetext::month_year(first_of(y, m))),
             Partial::Month(m) => {

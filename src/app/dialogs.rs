@@ -263,14 +263,21 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
             show_full();
         }
     };
+    // When the window opens on a list, the screen reader says the title and the first entry's line
+    // (its date). Then Fido reads the rest of that entry, and last how many there are: the date once,
+    // the entry, then the count. He used to say the count first, before the screen reader got to
+    // the entry, so the date came again after it.
+    let opening = std::rc::Rc::new(wxdragon::timer::Timer::new(&dialog));
     if let Some(list) = &given {
         fill(list);
         results.set_focus();
-        speech::say_after(&if list.is_empty() {
-            format!("{title}: none.")
-        } else {
-            format!("{title}: {}.", fido_core::datetext::count(list.len(), "entry", "entries"))
-        });
+        let count = if list.is_empty() { "None found.".to_owned() } else { format!("{}.", fido_core::datetext::count(list.len(), "entry", "entries")) };
+        let first = full.borrow().first().cloned().unwrap_or_default();
+        let line = head(&first);
+        let rest = first.strip_prefix(line.as_str()).unwrap_or(&first).trim().replace("\r\n", " ");
+        let said = if rest.is_empty() || list.is_empty() { count } else { format!("{rest} {count}") };
+        opening.on_tick(move |_| speech::say_after(&said));
+        opening.start(400, true);
     }
     if let Some(words) = words {
         words.set_focus();
@@ -314,6 +321,8 @@ pub fn entry_list(parent: &dyn WxWidget, journal: &Journal, title: &str, given: 
             break Some(id.clone());
         }
     };
+    opening.stop();
+    drop(opening);
     dialog.destroy();
     chosen
 }
