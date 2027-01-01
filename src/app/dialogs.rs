@@ -386,7 +386,6 @@ pub fn ignore_held_enter(dialog: &Dialog) {
             && matches!(key.get_key_code(), Some(WXK_RETURN | WXK_NUMPAD_ENTER))
         {
             let early = carried && opened.elapsed() < std::time::Duration::from_millis(1500) && enter_held();
-            trace(&format!("Enter: flags {:x?}, repeat {}, early {early}", key.get_raw_key_flags(), is_repeat(key)));
             if is_repeat(key) || early {
                 trace("ignored an Enter held from before");
                 event.skip(false);

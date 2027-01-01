@@ -425,6 +425,9 @@ use chrono::Datelike;
 pub fn new_event_template() -> CalendarEvent {
     CalendarEvent {
         start: now().date().and_hms_opt(0, 0, 0).expect("valid"),
+        // All day until a time is typed: the window's time box starts empty, as its label says. It
+        // used to start at 12:00 AM today, already past, so an event saved without a time vanished.
+        all_day: true,
         reminders: vec![remind_when::MORNING_OF.into(), remind_when::HOUR_BEFORE.into()],
         ..CalendarEvent::default()
     }
