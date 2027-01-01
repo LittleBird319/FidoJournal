@@ -15,6 +15,22 @@ public static class K {
   public static void Down(ushort vk) { Send(vk, 0, 0); }
   public static void Up(ushort vk) { Send(vk, 0, 2); }
   public static void Char(char c) { Send(0, c, 4); Send(0, c, 6); }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [StructLayout(LayoutKind.Sequential)] public struct GTI { public int cb; public uint flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GTI g);
+  static string T(IntPtr h) { var s = new StringBuilder(256); GetWindowText(h, s, 256); return s.ToString(); }
+  public static string Windows(uint pid) {
+    var sb = new StringBuilder(); IntPtr fg = GetForegroundWindow();
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) { sb.AppendFormat("[{0}{1}{2}{3} owner='{4}'] ", T(h), IsWindowVisible(h) ? " visible" : " hidden", IsWindowEnabled(h) ? "" : " disabled", h == fg ? " FRONT" : "", T(GetWindow(h, 4))); } return true; }, IntPtr.Zero);
+    uint fpid; uint tid = GetWindowThreadProcessId(fg, out fpid); var g = new GTI(); g.cb = Marshal.SizeOf(typeof(GTI));
+    if (GetGUIThreadInfo(tid, ref g)) sb.AppendFormat(" active='{0}' focus='{1}' (focus window's class may be a control)", T(g.active), T(g.focus));
+    return sb.ToString();
+  }
   public static string Title() { var s = new StringBuilder(256); GetWindowText(GetForegroundWindow(), s, 256); return s.ToString(); }
 }
 "@
@@ -35,7 +51,7 @@ function WaitFor([string]$title, [int]$ms = 5000) {
 }
 # The window must come up, then stay in front for the whole watch: nothing may open by itself.
 function Expect([string]$step, [string]$title, [int]$watchMs = 2500) {
-  if (-not (WaitFor $title)) { Log "FAIL $step : expected '$title', in front is '$([K]::Title())'"; $script:failures++; return }
+  if (-not (WaitFor $title)) { Log "FAIL $step : expected '$title', in front is '$([K]::Title())'"; Log "     windows: $([K]::Windows($script:fpid))"; $script:failures++; return }
   $seen = @(); $t = 0
   while ($t -lt $watchMs) { $now = [K]::Title(); if ($now -ne $title -and $seen -notcontains $now) { $seen += $now }; Start-Sleep -Milliseconds 25; $t += 25 }
   if ($seen.Count -gt 0 -or [K]::Title() -ne $title) { Log "FAIL $step : '$title' didn't stay; also came up: $($seen -join ', ')"; $script:failures++ }
@@ -43,6 +59,7 @@ function Expect([string]$step, [string]$title, [int]$watchMs = 2500) {
 }
 function Start-Fido([string]$which) {
   $p = Start-Process $Exe -ArgumentList "/keytest $which" -PassThru
+  $script:fpid = [uint32]$p.Id
   if (-not (WaitFor 'Fido key test' 15000)) { Log "FAIL Fido's test window didn't open ($which)"; $script:failures++ }
   return $p
 }
