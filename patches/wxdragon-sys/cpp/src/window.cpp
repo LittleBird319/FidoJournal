@@ -1,5 +1,6 @@
 #include <wx/wxprec.h>
 #include <wx/wx.h>
+#include <wx/dialog.h>
 #include "../include/wxdragon.h" // Needed for WXD_EXPORTED, wxd_* types, WXD_ID_ANY
 #include <wx/window.h>           // Needed for wxWindow
 #include <wx/sizer.h>            // Needed for wxSizer
@@ -79,7 +80,18 @@ wxd_Window_Destroy(wxd_Window_t* window)
     }
 
     if (wx_window->IsTopLevel()) {
-        // Top-level windows (wxFrame, wxDialog) already defer deletion: Destroy()
+        wxDialog* dialog = wxDynamicCast(wx_window, wxDialog);
+        if (dialog && !dialog->IsShown() && !dialog->IsModal()) {
+            // Fido: a dialog that has finished (its ShowModal has returned, and it's hidden) is
+            // deleted now. Left for idle time, it lingers while another dialog is open (idle-time
+            // deletes wait for the main loop), still holding the focus: the next dialog then takes
+            // it as its parent, and when that one closes, Windows shows the finished dialog again,
+            // in front, where Escape and Cancel can't reach it. Nothing of it is on the call stack
+            // here, and its children's queued events go with it.
+            delete dialog;
+            return;
+        }
+        // Other top-level windows (wxFrame, a dialog still showing) defer deletion: Destroy()
         // appends them to wxPendingDelete and the actual delete happens at idle time.
         wx_window->Destroy();
     }

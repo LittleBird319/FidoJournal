@@ -69,4 +69,11 @@ jobs:
           Start-Sleep 5
           Get-Process Fido -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Fido" -Filter Fido.exe | Select-Object -First 1 -ExpandProperty FullName
+          # First without the key guard, to show what it's guarding against (this one may fail),
+          # then as Fido really runs, which must pass.
+          $env:FIDO_NO_KEYGUARD = '1'
+          "--- Without the key guard ---"
+          ./tests/keytest.ps1 -Exe $exe; $global:LASTEXITCODE = 0
+          Remove-Item Env:FIDO_NO_KEYGUARD
+          "--- With the key guard, as Fido runs ---"
           ./tests/keytest.ps1 -Exe $exe
