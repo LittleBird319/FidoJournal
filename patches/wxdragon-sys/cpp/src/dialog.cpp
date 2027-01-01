@@ -64,8 +64,15 @@ wxd_Dialog_ShowModal(wxd_Dialog* self)
 {
     if (!self)
         return wxID_NONE; // Or some other error indicator, wxDialog::ShowModal returns int
-    wxd_fido_trace("show_modal", (wxDialog*)self, 0);
-    int r = ((wxDialog*)self)->ShowModal();
+    wxDialog* dialog = (wxDialog*)self;
+    // Fido: wxWidgets 3.3 doesn't show a dialog whose return code isn't 0 (in case EndModal was
+    // called while it was being set up), and the code from its last EndModal stays. So a dialog shown
+    // a second time (the Calendar after an event, Reminders after a new reminder, any window that
+    // comes back after a problem message) returned at once with its old answer, and didn't wait:
+    // the same window came back again and again, and Escape or Cancel couldn't stop it.
+    dialog->SetReturnCode(0);
+    wxd_fido_trace("show_modal", dialog, 0);
+    int r = dialog->ShowModal();
     wxd_fido_trace("returned", (wxDialog*)self, r);
     return r;
 }

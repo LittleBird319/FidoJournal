@@ -80,6 +80,9 @@ TypeText 'in 30 minutes, feed the dog'; Hold 0x0D 900; Expect 'OK held down' 'Re
 Hold 0x0D 900; Expect 'Enter held on "just once"' 'Reminders'
 Ctrl 'n'; Expect 'Control N, to cancel' 'New reminder'
 Tap 0x1B; Expect 'Escape on the new reminder' 'Reminders'
+Ctrl 'n'; Expect 'Control N, for words Fido can not read' 'New reminder'
+TypeText 'blah'; Tap 0x0D; Expect 'OK on words Fido can not read: stays, to fix them' 'New reminder'
+Tap 0x1B; Expect 'then Escape' 'Reminders'
 Tap 0x1B; Expect 'Escape closes Reminders' 'Fido key test'
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
@@ -94,6 +97,10 @@ Tap 0x0D; Expect 'Enter on the event again' 'Event'
 Tap 0x1B; Expect 'Escape in the event' 'Calendar'
 Hold 0x0D 900; Expect 'Enter held on an event' 'Event'
 Hold 0x0D 900; Expect 'Enter held in the event (Save)' 'Calendar'
+Ctrl 'n'; Expect 'Control N, for an event with no name' 'New event'
+Tap 0x0D; Expect 'Save with no name: a problem message' 'Fido'
+Tap 0x0D; Expect 'OK on the message: back to the event' 'New event'
+Tap 0x1B; Expect 'then Escape' 'Calendar'
 Tap 0x1B; Expect 'Escape closes the Calendar' 'Fido key test'
 Stop-Process $p -Force -ErrorAction SilentlyContinue
 

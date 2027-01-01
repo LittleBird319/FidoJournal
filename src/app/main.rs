@@ -14,7 +14,6 @@ mod connections;
 mod dialogs;
 mod emoji;
 mod entry;
-mod keyguard;
 mod keytest;
 mod fido;
 mod lookups;
@@ -237,12 +236,7 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a == "/keytest") {
         let which = args.get(i + 1).cloned().unwrap_or_default();
-        let _ = wxdragon::main(move |_| {
-            if std::env::var_os("FIDO_NO_KEYGUARD").is_none() {
-                keyguard::install();
-            }
-            keytest::run(which)
-        });
+        let _ = wxdragon::main(move |_| keytest::run(which));
         return;
     }
     let in_tray = args.iter().any(|a| a.eq_ignore_ascii_case("/tray"));
@@ -254,10 +248,7 @@ fn main() {
         }),
         Err(_) => {}
     }
-    let _ = wxdragon::main(move |_| {
-        keyguard::install();
-        App::run(raise, in_tray)
-    });
+    let _ = wxdragon::main(move |_| App::run(raise, in_tray));
 }
 
 impl App {

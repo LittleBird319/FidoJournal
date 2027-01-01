@@ -1,6 +1,5 @@
 #include <wx/wxprec.h>
 #include <wx/wx.h>
-#include <wx/dialog.h>
 #include "../include/wxdragon.h" // Needed for WXD_EXPORTED, wxd_* types, WXD_ID_ANY
 #include <wx/window.h>           // Needed for wxWindow
 #include <wx/sizer.h>            // Needed for wxSizer
@@ -71,8 +70,6 @@ wxd_Window_GetId(wxd_Window_t* window)
     return wx_window->GetId();
 }
 
-extern "C" void wxd_fido_trace(const char*, wxWindow*, int);
-
 WXD_EXPORTED void
 wxd_Window_Destroy(wxd_Window_t* window)
 {
@@ -82,21 +79,8 @@ wxd_Window_Destroy(wxd_Window_t* window)
     }
 
     if (wx_window->IsTopLevel()) {
-        wxDialog* dialog = wxDynamicCast(wx_window, wxDialog);
-        if (dialog && !dialog->IsShown() && !dialog->IsModal()) {
-            // Fido: a dialog that has finished (its ShowModal has returned, and it's hidden) is
-            // deleted now. Left for idle time, it lingers while another dialog is open (idle-time
-            // deletes wait for the main loop), still holding the focus: the next dialog then takes
-            // it as its parent, and when that one closes, Windows shows the finished dialog again,
-            // in front, where Escape and Cancel can't reach it. Nothing of it is on the call stack
-            // here, and its children's queued events go with it.
-            wxd_fido_trace("deleted now", dialog, 0);
-            delete dialog;
-            return;
-        }
-        // Other top-level windows (wxFrame, a dialog still showing) defer deletion: Destroy()
+        // Top-level windows (wxFrame, wxDialog) already defer deletion: Destroy()
         // appends them to wxPendingDelete and the actual delete happens at idle time.
-        wxd_fido_trace(dialog ? (dialog->IsModal() ? "destroy later (modal)" : "destroy later (shown)") : "destroy later", wx_window, 0);
         wx_window->Destroy();
     }
     else {
