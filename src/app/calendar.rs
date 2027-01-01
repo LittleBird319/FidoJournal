@@ -366,22 +366,8 @@ pub fn event_dialog(parent: &dyn WxWidget, e: &CalendarEvent, is_new: bool, morn
     row.add(&cancel, 0, SizerFlag::All, 4);
     form.sizer().add_sizer(&row, 0, SizerFlag::All, 8);
     dialog.set_escape_id(ID_CANCEL);
-    // Enter in the calendar opens this window. If that Enter is still down, or repeating, it must not
-    // press Save here: only a new press of Enter counts, once the one from the calendar is let go.
-    let carried = Rc::new(std::cell::Cell::new(crate::dialogs::enter_held()));
-    let c2 = carried.clone();
-    dialog.on_char_hook(move |event| {
-        if let WindowEventData::Keyboard(key) = &event {
-            if matches!(key.get_key_code(), Some(WXK_RETURN | WXK_NUMPAD_ENTER)) {
-                if crate::dialogs::is_repeat(key) || (c2.get() && crate::dialogs::enter_held()) {
-                    event.skip(false);
-                    return;
-                }
-                c2.set(false);
-            }
-        }
-        event.skip(true);
-    });
+    // Enter in the calendar opens this window: that same Enter, still down, mustn't press Save here.
+    dialogs::ignore_held_enter(&dialog);
     dialog.set_sizer_and_fit(form.sizer(), true);
     dialog.centre();
     title.set_focus();
@@ -522,8 +508,10 @@ pub fn calendar_window(parent: &dyn WxWidget, cal: &Calendar, entry_exists: &dyn
         match action {
             NEW => {
                 if let Some(Some(e)) = event_dialog(&dialog, &new_event_template(), true, cal.morning.get()) {
+                    dialogs::trace(&format!("calendar: new event {:?} on {} all day {}", e.title, e.start, e.all_day));
                     select = Some(e.id.clone());
                     cal.add(&dialog, e);
+                    dialogs::trace(&format!("calendar: {} events, {} coming up", cal.data.borrow().events.len(), cal.data.borrow().upcoming(now(), false).len()));
                     speech::say("Event saved.");
                 }
             }

@@ -375,19 +375,23 @@ pub fn trace(what: &str) {
 }
 
 /// A window that opens because Enter was pressed in the one before (OK, Save) mustn't take that same
-/// Enter, still held down, as its own answer. Only a new press of Enter counts here.
+/// Enter, still held down, as its own answer. Windows' repeats of a held key never count, and for
+/// the first moment after the window opens, neither does an Enter that was already down when it
+/// opened. After that, every press of Enter works as usual.
 pub fn ignore_held_enter(dialog: &Dialog) {
-    let carried = std::rc::Rc::new(std::cell::Cell::new(enter_held()));
+    let carried = enter_held();
+    let opened = std::time::Instant::now();
     dialog.on_char_hook(move |event| {
         if let WindowEventData::Keyboard(key) = &event
             && matches!(key.get_key_code(), Some(WXK_RETURN | WXK_NUMPAD_ENTER))
         {
-            if is_repeat(key) || (carried.get() && enter_held()) {
+            let early = carried && opened.elapsed() < std::time::Duration::from_millis(1500) && enter_held();
+            trace(&format!("Enter: flags {:x?}, repeat {}, early {early}", key.get_raw_key_flags(), is_repeat(key)));
+            if is_repeat(key) || early {
                 trace("ignored an Enter held from before");
                 event.skip(false);
                 return;
             }
-            carried.set(false);
         }
         event.skip(true);
     });
