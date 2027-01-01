@@ -588,7 +588,7 @@ pub fn new_reminder(parent: &dyn WxWidget, cal: &Calendar) -> bool {
     let form = Form::new(dialog);
     form.add(|p| {
         StaticText::builder(p)
-            .with_label("Say what and when, for example: in 20 minutes, check the laundry. Or: take dinner out at 4. Or: tomorrow at 9 AM, call the vet. Reminders made here aren't in the calendar.")
+            .with_label("Say what and when, for example: in 20 minutes, check the laundry. Or: take dinner out at 4. Or: tomorrow at 9 AM, call the vet. Or: January 5 at 3 PM, call for a ride. Reminders made here aren't in the calendar.")
             .build()
     });
     let text = form.labeled("&Remind me:", |p| TextCtrl::builder(p).with_size(Size::new(420, -1)).build());
@@ -607,7 +607,7 @@ pub fn new_reminder(parent: &dyn WxWidget, cal: &Calendar) -> bool {
                 speech::say(if text.get_value().trim().is_empty() {
                     "Type what to be reminded of, and when."
                 } else {
-                    "Fido couldn't tell when, or what. Try something like: in 20 minutes, check the laundry."
+                    "Fido couldn't tell when, or what. Try something like: in 20 minutes, check the laundry. Or: January 5 at 3 PM, call for a ride. If it's a date that has already passed, choose a later one."
                 });
                 text.set_focus();
             }

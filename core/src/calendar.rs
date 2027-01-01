@@ -522,6 +522,58 @@ pub fn lower_first(s: &str) -> String {
 
 /// A reminder said in a sentence: "in 20 minutes, check the laundry", "take dinner out at 4",
 /// "tomorrow at 9 am call the vet". Returns what to be reminded of, and when.
+/// A date written in a reminder, and where it is in the text: the next time that date comes if no
+/// year is written (today counts). None if there's no date, or the date can't be.
+fn reminder_date(text: &str, today: NaiveDate) -> Option<(NaiveDate, usize, usize)> {
+    const MONTHS: &str = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec";
+    const DAYS: &str = "monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+    static MONTH_DAY: LazyLock<Regex> =
+        LazyLock::new(|| ci(&format!(r"\b(?:on\s+)?(?:(?:this\s+|next\s+)?(?:{DAYS}),?\s+)?(?:the\s+)?({MONTHS})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}})\b)?")));
+    static DAY_OF_MONTH: LazyLock<Regex> =
+        LazyLock::new(|| ci(&format!(r"\b(?:on\s+)?(?:(?:this\s+|next\s+)?(?:{DAYS}),?\s+)?(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({MONTHS})\b\.?(?:,?\s+(\d{{4}})\b)?")));
+    static NUMERIC: LazyLock<Regex> =
+        LazyLock::new(|| ci(&format!(r"\b(?:on\s+)?(?:(?:{DAYS}),?\s+)?(\d{{1,2}})[/-](\d{{1,2}})(?:[/-](\d{{2}}|\d{{4}}))?\b")));
+    static THE_NTH: LazyLock<Regex> = LazyLock::new(|| ci(&format!(r"\b(?:on\s+)?(?:(?:{DAYS}),?\s+)?the\s+(\d{{1,2}})(?:st|nd|rd|th)\b(?:\s+of\s+(?:this|the|next)\s+month\b)?")));
+    let month_of = |s: &str| -> u32 {
+        let s = s.to_lowercase();
+        ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].iter().position(|m| s.starts_with(m)).map_or(0, |i| i as u32 + 1)
+    };
+    let num = |m: &regex::Captures, i: usize| -> i32 { m.get(i).and_then(|x| x.as_str().parse().ok()).unwrap_or(0) };
+    let next = |month: u32, day: u32, year: i32| -> Option<NaiveDate> {
+        if year > 0 {
+            return NaiveDate::from_ymd_opt(if year < 100 { year + 2000 } else { year }, month, day);
+        }
+        (today.year()..=today.year() + 1).find_map(|y| NaiveDate::from_ymd_opt(y, month, day).filter(|d| *d >= today))
+    };
+    let span = |m: &regex::Captures| {
+        let w = m.get(0).expect("match");
+        (w.start(), w.end())
+    };
+    if let Some(m) = MONTH_DAY.captures(text) {
+        let (a, b) = span(&m);
+        return next(month_of(&m[1]), num(&m, 2) as u32, num(&m, 3)).map(|d| (d, a, b));
+    }
+    if let Some(m) = DAY_OF_MONTH.captures(text) {
+        let (a, b) = span(&m);
+        return next(month_of(&m[2]), num(&m, 1) as u32, num(&m, 3)).map(|d| (d, a, b));
+    }
+    if let Some(m) = NUMERIC.captures(text) {
+        let (a, b) = span(&m);
+        return next(num(&m, 1) as u32, num(&m, 2) as u32, num(&m, 3)).map(|d| (d, a, b));
+    }
+    if let Some(m) = THE_NTH.captures(text) {
+        let (a, b) = span(&m);
+        let day = num(&m, 1) as u32;
+        // This month if it hasn't passed, otherwise the next month that has that day.
+        let found = (0..3).find_map(|i| {
+            let total = today.year() * 12 + today.month0() as i32 + i;
+            NaiveDate::from_ymd_opt(total.div_euclid(12), total.rem_euclid(12) as u32 + 1, day).filter(|x| *x >= today)
+        });
+        return found.map(|d| (d, a, b));
+    }
+    None
+}
+
 pub fn quick_reminder(text: &str, now: NaiveDateTime) -> Option<(String, NaiveDateTime)> {
     const NUM: &str = r"(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety|a couple of|a few)";
     static IN: LazyLock<Regex> = LazyLock::new(|| {
@@ -578,14 +630,20 @@ pub fn quick_reminder(text: &str, now: NaiveDateTime) -> Option<(String, NaiveDa
         when = now + Duration::minutes(minutes.round() as i64);
         t = cut(&t, whole.start(), whole.end());
     } else {
-        let d = DAY.captures(&t);
+        // A date ("January 5", "on Tuesday, January 5th at 3", "5 January 2027", "1/5", "the 5th")
+        // comes out first, so its day number isn't taken for a time, and the weekday with it goes too.
+        let date = reminder_date(&t, now.date());
+        if let Some((_, start, end)) = date {
+            t = cut(&t, start, end);
+        }
+        let d = if date.is_some() { None } else { DAY.captures(&t) };
         let a = AT.captures(&t);
-        if a.is_none() && d.is_none() {
+        if a.is_none() && d.is_none() && date.is_none() {
             return None;
         }
-        let day_given = d.is_some();
+        let day_given = d.is_some() || date.is_some();
         let tonight = d.as_ref().is_some_and(|d| d.get(4).is_some());
-        let mut day = now.date();
+        let mut day = date.map_or(now.date(), |x| x.0);
         if let Some(d) = &d {
             if d.get(1).is_some() {
                 day += Duration::days(2);
@@ -644,7 +702,9 @@ pub fn quick_reminder(text: &str, now: NaiveDateTime) -> Option<(String, NaiveDa
             return None;
         }
         when = w;
-        if let Some(d) = DAY.find(&t) {
+        if date.is_none()
+            && let Some(d) = DAY.find(&t)
+        {
             t = cut(&t, d.start(), d.end());
         }
     }
@@ -909,6 +969,17 @@ mod tests {
         assert_eq!(quick_reminder("tomorrow at 9 am call the vet", now), Some(("Call the vet".into(), at(2026, 12, 23, 9, 0))));
         assert_eq!(quick_reminder("remind me to feed the dog in an hour and a half", now), Some(("Feed the dog".into(), at(2026, 12, 22, 16, 40))));
         assert_eq!(quick_reminder("nothing here", now), None);
+        // Dates: the day written, not tomorrow. Its number isn't a time; the weekday with it goes too.
+        assert_eq!(quick_reminder("January 5 at 3, call the vet", now), Some(("Call the vet".into(), at(2027, 1, 5, 15, 0))));
+        assert_eq!(quick_reminder("on Tuesday, January 5th at 10:30 AM, dentist", now), Some(("Dentist".into(), at(2027, 1, 5, 10, 30))));
+        assert_eq!(quick_reminder("pay the rent on 1/3", now), Some(("Pay the rent".into(), at(2027, 1, 3, 9, 0))));
+        assert_eq!(quick_reminder("December 28 at 7 pm, book club", now), Some(("Book club".into(), at(2026, 12, 28, 19, 0))));
+        assert_eq!(quick_reminder("remind me to call Mom on December 20", now), Some(("Call Mom".into(), at(2027, 12, 20, 9, 0))));
+        assert_eq!(quick_reminder("5 January 2027 at 2 pm, haircut", now), Some(("Haircut".into(), at(2027, 1, 5, 14, 0))));
+        assert_eq!(quick_reminder("on the 30th at 4, set up a ride", now), Some(("Set up a ride".into(), at(2026, 12, 30, 16, 0))));
+        assert_eq!(quick_reminder("12/25/2026 at noon, open presents", now), Some(("Open presents".into(), at(2026, 12, 25, 12, 0))));
+        assert_eq!(quick_reminder("on December 22 at 3 pm, too late", now), None);
+        assert_eq!(quick_reminder("today at 5 pm, feed the dog", now), Some(("Feed the dog".into(), at(2026, 12, 22, 17, 0))));
         assert_eq!(when_said(at(2026, 12, 23, 9, 0), now), "at 9:00 AM tomorrow");
     }
 
