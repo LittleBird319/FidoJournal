@@ -28,7 +28,7 @@ function Hold([int]$vk, [int]$ms) {
   [K]::Up($vk)
 }
 function Ctrl([char]$c) { [K]::Down(0x11); Tap ([int][char]::ToUpper($c)); [K]::Up(0x11) }
-function Type([string]$s) { foreach ($c in $s.ToCharArray()) { [K]::Char($c); Start-Sleep -Milliseconds 5 } }
+function TypeText([string]$s) { foreach ($c in $s.ToCharArray()) { [K]::Char($c); Start-Sleep -Milliseconds 5 } }
 function WaitFor([string]$title, [int]$ms = 5000) {
   $t = 0; while ($t -lt $ms) { if ([K]::Title() -eq $title) { return $true }; Start-Sleep -Milliseconds 50; $t += 50 }
   return $false
@@ -51,14 +51,14 @@ function Start-Fido([string]$which) {
 $p = Start-Fido reminders
 Expect 'Reminders window opens' 'Reminders'
 Ctrl 'n'; Expect 'Control N' 'New reminder'
-Type 'in 20 minutes, check the laundry'; Tap 0x0D; Expect 'OK on the new reminder' 'Repeat the reminder?'
+TypeText 'in 20 minutes, check the laundry'; Tap 0x0D; Expect 'OK on the new reminder' 'Repeat the reminder?'
 Tap 0x0D; Expect 'Enter on "just once"' 'Reminders'
 Tap 0x0D; Expect 'Enter on a reminder' 'Repeat the reminder?'
 Tap 0x1B; Expect 'Escape on how often' 'Reminders'
 Tap 0x0D; Expect 'Enter on a reminder again' 'Repeat the reminder?'
 Tap 0x09; Tap 0x09; Tap 0x0D; Expect 'Cancel on how often' 'Reminders'
 Ctrl 'n'; Expect 'Control N again' 'New reminder'
-Type 'in 30 minutes, feed the dog'; Hold 0x0D 900; Expect 'OK held down' 'Repeat the reminder?'
+TypeText 'in 30 minutes, feed the dog'; Hold 0x0D 900; Expect 'OK held down' 'Repeat the reminder?'
 Hold 0x0D 900; Expect 'Enter held on "just once"' 'Reminders'
 Ctrl 'n'; Expect 'Control N, to cancel' 'New reminder'
 Tap 0x1B; Expect 'Escape on the new reminder' 'Reminders'
@@ -69,7 +69,7 @@ Stop-Process $p -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 $p = Start-Fido calendar
 Expect 'Calendar opens' 'Calendar'
 Ctrl 'n'; Expect 'Control N' 'New event'
-Type 'Dentist'; Tap 0x0D; Expect 'Save on a new event' 'Calendar'
+TypeText 'Dentist'; Tap 0x0D; Expect 'Save on a new event' 'Calendar'
 Tap 0x0D; Expect 'Enter on an event' 'Event'
 Tap 0x0D; Expect 'Enter (Save) in the event' 'Calendar'
 Tap 0x0D; Expect 'Enter on the event again' 'Event'
