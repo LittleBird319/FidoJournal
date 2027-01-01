@@ -14,6 +14,7 @@ mod connections;
 mod dialogs;
 mod emoji;
 mod entry;
+mod keytest;
 mod fido;
 mod lookups;
 mod music;
@@ -232,6 +233,11 @@ fn main() {
     // Restarting after an update: the old Fido is still closing, and holds the doorbell until it's gone.
     if let Some(pid) = args.iter().position(|a| a == "/after").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
         winsys::wait_for(pid, 20);
+    }
+    if let Some(i) = args.iter().position(|a| a == "/keytest") {
+        let which = args.get(i + 1).cloned().unwrap_or_default();
+        let _ = wxdragon::main(move |_| keytest::run(which));
+        return;
     }
     let in_tray = args.iter().any(|a| a.eq_ignore_ascii_case("/tray"));
     let (raise_tx, raise) = mpsc::channel();

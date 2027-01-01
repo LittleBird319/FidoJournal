@@ -1,0 +1,83 @@
+# Presses keys in Fido's windows the way a person does, and checks which window is in front after
+# each step. A window that comes back by itself (after OK, Save, Cancel or Escape) fails the test.
+param([string]$Exe)
+$ErrorActionPreference = 'Stop'
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class K {
+  [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk; public ushort scan; public uint flags; public uint time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit, Size=40)] public struct IN { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI ki; }
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, IN[] i, int size);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  static void Send(ushort vk, ushort scan, uint flags) { var i = new IN[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.scan = scan; i[0].ki.flags = flags; SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
+  public static void Down(ushort vk) { Send(vk, 0, 0); }
+  public static void Up(ushort vk) { Send(vk, 0, 2); }
+  public static void Char(char c) { Send(0, c, 4); Send(0, c, 6); }
+  public static string Title() { var s = new StringBuilder(256); GetWindowText(GetForegroundWindow(), s, 256); return s.ToString(); }
+}
+"@
+$failures = 0
+function Log($m) { Write-Host ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $m) }
+function Tap([int]$vk, [int]$holdMs = 60) { [K]::Down($vk); Start-Sleep -Milliseconds $holdMs; [K]::Up($vk) }
+# Held like a slow press: Windows' own repeats, about 30 a second after the first half second.
+function Hold([int]$vk, [int]$ms) {
+  [K]::Down($vk); $t = 0; Start-Sleep -Milliseconds 500; $t = 500
+  while ($t -lt $ms) { [K]::Down($vk); Start-Sleep -Milliseconds 33; $t += 33 }
+  [K]::Up($vk)
+}
+function Ctrl([char]$c) { [K]::Down(0x11); Tap ([int][char]::ToUpper($c)); [K]::Up(0x11) }
+function Type([string]$s) { foreach ($c in $s.ToCharArray()) { [K]::Char($c); Start-Sleep -Milliseconds 5 } }
+function WaitFor([string]$title, [int]$ms = 5000) {
+  $t = 0; while ($t -lt $ms) { if ([K]::Title() -eq $title) { return $true }; Start-Sleep -Milliseconds 50; $t += 50 }
+  return $false
+}
+# The window must come up, then stay in front for the whole watch: nothing may open by itself.
+function Expect([string]$step, [string]$title, [int]$watchMs = 2500) {
+  if (-not (WaitFor $title)) { Log "FAIL $step : expected '$title', in front is '$([K]::Title())'"; $script:failures++; return }
+  $seen = @(); $t = 0
+  while ($t -lt $watchMs) { $now = [K]::Title(); if ($now -ne $title -and $seen -notcontains $now) { $seen += $now }; Start-Sleep -Milliseconds 25; $t += 25 }
+  if ($seen.Count -gt 0 -or [K]::Title() -ne $title) { Log "FAIL $step : '$title' didn't stay; also came up: $($seen -join ', ')"; $script:failures++ }
+  else { Log "ok   $step : '$title'" }
+}
+function Start-Fido([string]$which) {
+  $p = Start-Process $Exe -ArgumentList "/keytest $which" -PassThru
+  if (-not (WaitFor 'Fido key test' 15000)) { Log "FAIL Fido's test window didn't open ($which)"; $script:failures++ }
+  return $p
+}
+
+# --- Reminders (Control Shift K) ---
+$p = Start-Fido reminders
+Expect 'Reminders window opens' 'Reminders'
+Ctrl 'n'; Expect 'Control N' 'New reminder'
+Type 'in 20 minutes, check the laundry'; Tap 0x0D; Expect 'OK on the new reminder' 'Repeat the reminder?'
+Tap 0x0D; Expect 'Enter on "just once"' 'Reminders'
+Tap 0x0D; Expect 'Enter on a reminder' 'Repeat the reminder?'
+Tap 0x1B; Expect 'Escape on how often' 'Reminders'
+Tap 0x0D; Expect 'Enter on a reminder again' 'Repeat the reminder?'
+Tap 0x09; Tap 0x09; Tap 0x0D; Expect 'Cancel on how often' 'Reminders'
+Ctrl 'n'; Expect 'Control N again' 'New reminder'
+Type 'in 30 minutes, feed the dog'; Hold 0x0D 900; Expect 'OK held down' 'Repeat the reminder?'
+Hold 0x0D 900; Expect 'Enter held on "just once"' 'Reminders'
+Ctrl 'n'; Expect 'Control N, to cancel' 'New reminder'
+Tap 0x1B; Expect 'Escape on the new reminder' 'Reminders'
+Tap 0x1B; Expect 'Escape closes Reminders' 'Fido key test'
+Stop-Process $p -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+
+# --- Calendar ---
+$p = Start-Fido calendar
+Expect 'Calendar opens' 'Calendar'
+Ctrl 'n'; Expect 'Control N' 'New event'
+Type 'Dentist'; Tap 0x0D; Expect 'Save on a new event' 'Calendar'
+Tap 0x0D; Expect 'Enter on an event' 'Event'
+Tap 0x0D; Expect 'Enter (Save) in the event' 'Calendar'
+Tap 0x0D; Expect 'Enter on the event again' 'Event'
+Tap 0x1B; Expect 'Escape in the event' 'Calendar'
+Hold 0x0D 900; Expect 'Enter held on an event' 'Event'
+Hold 0x0D 900; Expect 'Enter held in the event (Save)' 'Calendar'
+Tap 0x1B; Expect 'Escape closes the Calendar' 'Fido key test'
+Stop-Process $p -Force -ErrorAction SilentlyContinue
+
+Log "$failures failed"
+if ($failures -gt 0) { exit 1 }
